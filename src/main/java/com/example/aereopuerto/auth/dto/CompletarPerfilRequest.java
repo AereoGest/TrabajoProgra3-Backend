@@ -8,6 +8,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.sql.Date;
+import java.time.LocalDate;
 
 @Data
 @Builder
@@ -19,6 +20,6 @@ public class CompletarPerfilRequest {
     private String numeroIdentificador;
     private Identificador identificador;
     private Sexo sexo;
-    private Date fechaNacimiento;
+    private LocalDate fechaNacimiento;
     private String telefono;
 }

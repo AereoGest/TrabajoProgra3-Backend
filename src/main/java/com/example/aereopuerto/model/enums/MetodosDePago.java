@@ -6,7 +6,9 @@ public enum MetodosDePago {
     TARJETA_CREDITO,
     TARJETA_DEBITO,
     TRANSFERENCIA,
-    MERCADOPAGO;
+    MERCADOPAGO,
+    /** La reserva se pagó entera con millas (no pasó por Mercado Pago). */
+    MILLAS;
 
     @JsonCreator
     public static MetodosDePago fromString(String value) {

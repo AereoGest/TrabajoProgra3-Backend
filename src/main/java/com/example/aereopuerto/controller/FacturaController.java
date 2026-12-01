@@ -129,6 +129,7 @@ public class FacturaController {
             case "TARJETA_DEBITO" -> "Tarjeta de débito";
             case "TRANSFERENCIA" -> "Transferencia bancaria";
             case "MERCADOPAGO" -> "Mercado Pago";
+            case "MILLAS" -> "Millas";
             default -> f.getMetodoDePago() != null ? f.getMetodoDePago().name() : "—";
         };
         String reservaInfo = "";

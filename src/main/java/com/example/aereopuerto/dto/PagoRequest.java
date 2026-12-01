@@ -34,4 +34,8 @@ public class PagoRequest {
 
     @NotBlank(message = "la situación fiscal es obligatoria")
     private String situacionFiscal;
+
+    /** Millas a canjear como descuento (1 milla = $1). Opcional: si no viene, no se usan millas. */
+    @Min(value = 0, message = "las millas a canjear no pueden ser negativas")
+    private Integer millasACanjear;
 }

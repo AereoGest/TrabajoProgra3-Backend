@@ -47,5 +47,9 @@ public class Persona implements Serializable {
 
     @Transient
     private String email;
+    /** Millas disponibles para canjear (SCRUM-75). */
+    @Column(name = "saldo_millas")
+    @Builder.Default
+    private Integer saldoMillas = 0;
 
 }

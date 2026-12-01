@@ -59,12 +59,28 @@ public class Reserva implements Serializable {
     /** Por qué se canceló la reserva (ej. "Vuelo cancelado por la aerolínea"). */
     @Column(name = "motivo_cancelacion", length = 150)
     private String motivoCancelacion;
+    /** Millas que sumó el cliente cuando se confirmó el pago (SCRUM-95). */
+    @Column(name = "millas_ganadas")
+    private Integer millasGanadas;
+
+    /** Millas que usó el cliente para pagar parte de la reserva (SCRUM-58). */
+    @Column(name = "millas_canjeadas")
+    private Integer millasCanjeadas;
 
     @OneToMany(mappedBy = "reserva", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
     private List<Pasaje> pasajes = new ArrayList<>();
+    /**
+     * Lo que el cliente pagó en dinero: el valor menos lo que cubrió con millas.
+     * No se llama "get..." a propósito, para que no se agregue al JSON ni a la caché.
+     */
+    public BigDecimal montoPagadoEnDinero() {
+        BigDecimal total = valor != null ? valor : BigDecimal.ZERO;
+        int millas = millasCanjeadas != null ? millasCanjeadas : 0;
+        return total.subtract(ProgramaMillas.descuentoPor(millas)).max(BigDecimal.ZERO);
+    }
 
     public void agregarPasaje(Pasaje pasaje) {
         pasajes.add(pasaje);

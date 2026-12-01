@@ -77,6 +77,8 @@ class ReservaServiceTest {
     private UsuarioAutenticadoService usuarioAutenticadoService;
     @Mock
     private EmailService emailService;
+    @Mock
+    private MillasService millasService;
 
     @InjectMocks
     private ReservaService reservaService;

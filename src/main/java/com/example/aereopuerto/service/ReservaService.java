@@ -233,9 +233,18 @@ public class ReservaService {
             throw new ReservaInvalidaException("El CUIL/CUIT debe tener 11 dígitos");
         }
 
-        Map<String, Object> pagoMp = mercadoPagoService.procesarPago(
+        // SCRUM-58: si usa millas, se descuentan del saldo y del total a cobrar (1 milla = $1)
+        int millasACanjear = pago.getMillasACanjear() != null ? pago.getMillasACanjear() : 0;
+        millasService.aplicarCanje(reserva, millasACanjear);
+        BigDecimal montoACobrar = reserva.montoPagadoEnDinero();
+        boolean pagaTodoConMillas = montoACobrar.signum() == 0;
+
+        // Si las millas cubren todo, no se pasa por Mercado Pago
+        Map<String, Object> pagoMp = pagaTodoConMillas
+                ? Map.of("status", "approved", "status_detail", "pagado_con_millas")
+                : mercadoPagoService.procesarPago(
                 pago.getToken(),
-                reserva.getValor().doubleValue(),
+                montoACobrar.doubleValue(),
                 pago.getInstallments(),
                 pago.getPaymentMethodId(),
                 pago.getIssuerId(),
@@ -259,7 +268,7 @@ public class ReservaService {
                 reserva.setEstadoReserva(EstadoReserva.CONFIRMADO);
                 millasService.acreditarCompra(reserva); // SCRUM-95: suma 1 milla cada $100 pagados
                 reservaRepository.save(reserva);
-                crearFactura(reserva, pago, cuil);
+                crearFactura(reserva, pago, cuil, montoACobrar, pagaTodoConMillas);
                 try {
                     Integer personaId = reserva.getPersona().getId();
                     carritoService.clearCarrito(personaId, carritoService.getCarritoByPersonaId(personaId).getId());
@@ -285,7 +294,10 @@ public class ReservaService {
                     log.error("Error al enviar email de confirmación de reserva {}: {}", reserva.getCodigoReserva(), e.getMessage());
                 }
             }
-            case "rejected" -> liberarAsientosYCancelar(reserva);
+            case "rejected" -> {
+                millasService.devolverCanje(reserva, "Pago rechazado"); // las millas usadas vuelven al saldo
+                liberarAsientosYCancelar(reserva);
+            }
             default -> reservaRepository.save(reserva); // in_process / pending: queda PROCESANDO
         }
 
@@ -540,15 +552,16 @@ public class ReservaService {
         return pagada && reserva.getValor() != null ? reserva.getValor() : BigDecimal.ZERO;
     }
 
-    private void crearFactura(Reserva reserva, PagoRequest pago, String cuil) {
+    /** La factura registra lo que se cobró en dinero (sin la parte que se pagó con millas). */
+    private void crearFactura(Reserva reserva, PagoRequest pago, String cuil, BigDecimal montoCobrado, boolean pagadoConMillas) {
         Factura factura = Factura.builder()
                 .reserva(reserva)
                 .CUIL(cuil)
                 .situacionFiscal(pago.getSituacionFiscal())
-                .metodoDePago(mapPaymentMethod(pago.getPaymentMethodId()))
+                .metodoDePago(pagadoConMillas ? MetodosDePago.MILLAS : mapPaymentMethod(pago.getPaymentMethodId()))
                 .fechaEmision(LocalDateTime.now())
-                .cuotas(pago.getInstallments())
-                .totalPagado(reserva.getValor().doubleValue())
+                .cuotas(pagadoConMillas ? 1 : pago.getInstallments())
+                .totalPagado(montoCobrado.doubleValue())
                 .build();
         facturaRepository.save(factura);
     }

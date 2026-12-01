@@ -63,6 +63,7 @@ public class ReservaService {
     private final CarritoService carritoService;
     private final UsuarioAutenticadoService usuarioAutenticadoService;
     private final EmailService emailService;
+    private final MillasService millasService;
 
     @Value("${tarifas.impuesto}")
     private BigDecimal tasaImpuesto;
@@ -256,6 +257,7 @@ public class ReservaService {
         switch (status) {
             case "approved" -> {
                 reserva.setEstadoReserva(EstadoReserva.CONFIRMADO);
+                millasService.acreditarCompra(reserva); // SCRUM-95: suma 1 milla cada $100 pagados
                 reservaRepository.save(reserva);
                 crearFactura(reserva, pago, cuil);
                 try {

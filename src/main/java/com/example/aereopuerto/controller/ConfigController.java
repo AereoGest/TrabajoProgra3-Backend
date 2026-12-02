@@ -20,10 +20,14 @@ public class ConfigController {
     @Value("${tarifas.servicio:0.025}")
     private Double tasaServicio;
 
+    @Value("${tarifas.descuento-personal:0.40}")
+    private Double tasaDescuentoPersonal;
+
     @GetMapping("/tarifas")
     public ResponseEntity<Map<String, Double>> obtenerTarifas() {
         return ResponseEntity.ok(Map.of(
                 "tasaImpuesto", tasaImpuesto,
-                "tasaServicio", tasaServicio));
+                "tasaServicio", tasaServicio,
+                "tasaDescuentoPersonal", tasaDescuentoPersonal));
     }
 }

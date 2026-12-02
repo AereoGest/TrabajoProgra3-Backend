@@ -1,11 +1,13 @@
 package com.example.aereopuerto.controller;
 
+import com.example.aereopuerto.dto.CapacidadCargaDTO;
 import com.example.aereopuerto.dto.ImpactoCancelacionDTO;
 import com.example.aereopuerto.dto.ValidacionVueloDTO;
 import com.example.aereopuerto.dto.VueloDTO;
 import com.example.aereopuerto.model.Vuelo;
 import com.example.aereopuerto.model.enums.estadoVuelo;
 import com.example.aereopuerto.service.CancelacionVueloService;
+import com.example.aereopuerto.service.CapacidadCargaService;
 import com.example.aereopuerto.service.VueloService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +36,7 @@ public class VueloController {
         @Autowired
         private final VueloService vueloService;
         private final CancelacionVueloService cancelacionVueloService;
+        private final CapacidadCargaService capacidadCargaService;
 
         @Operation(summary = "Obtener un vuelo por su ID", description = "Devuelve los detalles de un vuelo. Utiliza caché Redis para respuestas ultra rapidas.")
         @ApiResponses(value = {
@@ -44,6 +47,17 @@ public class VueloController {
         public ResponseEntity<Vuelo> obtenerVuelo(@PathVariable Integer id) {
                 Vuelo vuelo = vueloService.obtenerVueloPorId(id);
                 return ResponseEntity.ok(vuelo);
+        }
+
+        @Operation(summary = "Obtener capacidad de carga disponible del vuelo", description = "Devuelve el peso máximo del avión, el peso de equipaje ya reservado y los kg disponibles para el vuelo.")
+        @ApiResponses(value = {
+                        @ApiResponse(responseCode = "200", description = "Capacidad de carga calculada exitosamente"),
+                        @ApiResponse(responseCode = "404", description = "Vuelo no encontrado")
+        })
+        @GetMapping("/{id}/capacidad-carga")
+        public ResponseEntity<CapacidadCargaDTO> obtenerCapacidadCarga(@PathVariable Integer id) {
+                Vuelo vuelo = vueloService.obtenerVueloPorId(id);
+                return ResponseEntity.ok(capacidadCargaService.obtenerCapacidadCarga(vuelo));
         }
 
         @PreAuthorize("hasRole('ADMIN')")

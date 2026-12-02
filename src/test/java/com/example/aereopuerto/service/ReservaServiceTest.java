@@ -79,6 +79,8 @@ class ReservaServiceTest {
     private EmailService emailService;
     @Mock
     private MillasService millasService;
+    @Mock
+    private CapacidadCargaService capacidadCargaService;
 
     @InjectMocks
     private ReservaService reservaService;
@@ -623,5 +625,40 @@ class ReservaServiceTest {
                 .hasMessageContaining("No se pudo comunicar con Mercado Pago");
 
         assertThat(reserva.getEstadoReserva()).isEqualTo(EstadoReserva.PROCESANDO);
+    }
+
+    @Test
+    @DisplayName("crearReserva valida la capacidad de carga total del equipaje seleccionado contra el avión")
+    void crearReserva_SuperaCapacidadCarga_LanzaExcepcionYNoGuarda() {
+        Equipaje bodega = Equipaje.builder().id(9).peso(25.0).precio(15000.0).build();
+
+        PasajeRequest p1 = new PasajeRequest();
+        p1.setClasesVuelo(ClasesVuelo.ECONOMICA);
+        p1.setEquipajeIds(List.of(9));
+        p1.setNombre("Juan");
+        p1.setApellido("Pérez");
+        p1.setTipoDocumento(Identificador.DNI);
+        p1.setDocumento("35123456");
+        p1.setFechaNacimiento(LocalDate.of(1990, 5, 15));
+
+        ReservaRequest request = new ReservaRequest();
+        request.setPersonaId(10);
+        request.setVueloId(5);
+        request.setCantidadPasajes(1);
+        request.setPasajes(List.of(p1));
+
+        when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
+        when(userRepository.findByPersonaId(10)).thenReturn(Optional.empty());
+        when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
+        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(equipajeRepository.findAllById(List.of(9))).thenReturn(List.of(bodega));
+        doThrow(new ReservaInvalidaException("La carga de equipaje solicitada supera la capacidad disponible"))
+                .when(capacidadCargaService).validarCargaDisponible(vuelo, 25.0, null);
+
+        assertThatThrownBy(() -> reservaService.crearReserva(request))
+                .isInstanceOf(ReservaInvalidaException.class)
+                .hasMessageContaining("supera la capacidad");
+
+        verify(reservaRepository, never()).save(any());
     }
 }

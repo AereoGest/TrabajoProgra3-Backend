@@ -34,6 +34,7 @@ public class CancelacionVueloService {
     private final AsientoRepository asientoRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final MillasService millasService;
 
     /** Cuántas reservas y pasajeros se verían afectados si se cancela el vuelo (no modifica nada). */
     public ImpactoCancelacionDTO calcularImpacto(Integer vueloId) {
@@ -59,6 +60,7 @@ public class CancelacionVueloService {
 
         for (Reserva reserva : reservas) {
             BigDecimal reembolso = reembolsoTotal(reserva);
+            millasService.revertirPorCancelacion(reserva); // SCRUM-96
             liberarAsientos(reserva);
             reserva.setEstadoReserva(EstadoReserva.CANCELADA);
             reserva.setMontoReembolso(reembolso);
@@ -85,13 +87,13 @@ public class CancelacionVueloService {
     }
 
     /**
-     * Cancela la aerolínea: se devuelve el 100% de lo pagado. Una reserva que todavía no se pagó
-     * (PROCESANDO) no tiene nada que devolver.
+     * Cancela la aerolínea: se devuelve el 100% de lo pagado en dinero (las millas usadas vuelven aparte).
+     * Una reserva que todavía no se pagó (PROCESANDO) no tiene nada que devolver.
      */
     static BigDecimal reembolsoTotal(Reserva reserva) {
         boolean pagada = reserva.getEstadoReserva() == EstadoReserva.CONFIRMADO
                 || reserva.getEstadoReserva() == EstadoReserva.ACTIVO;
-        return pagada && reserva.getValor() != null ? reserva.getValor() : BigDecimal.ZERO;
+        return pagada ? reserva.montoPagadoEnDinero() : BigDecimal.ZERO;
     }
 
     private static int cantidadPasajeros(Reserva reserva) {

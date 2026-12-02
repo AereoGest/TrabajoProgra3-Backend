@@ -28,6 +28,7 @@ import java.util.Objects;
  * Si cancela un admin, se devuelve siempre el 100% ({@link #simularTotal}).
  * Si cancela la aerolínea el vuelo entero, también el 100% (ver {@link CancelacionVueloService}).
  * Una reserva que no se pagó no tiene nada que devolver.
+ *  * Los porcentajes se aplican sobre lo pagado en dinero: si se usaron millas, esas vuelven como millas.
  */
 @Service
 public class PoliticaDevolucionService {
@@ -48,12 +49,13 @@ public class PoliticaDevolucionService {
         // Lo que importa es cuánto falta para que salga el vuelo (no la fecha en que se reservó).
         long diasRestantes = ChronoUnit.DAYS.between(LocalDate.now(), salida);
 
+        BigDecimal pagado = valorDe(reserva);
         if (diasRestantes >= 30) {
-            return reserva.getValor();
+            return pagado;
         } else if (diasRestantes >= 20) {
-            return porcentaje(reserva.getValor(), CINCUENTA_POR_CIENTO);
+            return porcentaje(pagado, CINCUENTA_POR_CIENTO);
         } else if (diasRestantes > 10) {
-            return porcentaje(reserva.getValor(), QUINCE_POR_CIENTO);
+            return porcentaje(pagado, QUINCE_POR_CIENTO);
         }
         return BigDecimal.ZERO;
     }
@@ -119,8 +121,9 @@ public class PoliticaDevolucionService {
                 || reserva.getEstadoReserva() == EstadoReserva.ACTIVO;
     }
 
+    /** Lo que se pagó en dinero: el reembolso se calcula sobre eso (las millas usadas vuelven aparte). */
     private static BigDecimal valorDe(Reserva reserva) {
-        return reserva.getValor() != null ? reserva.getValor() : BigDecimal.ZERO;
+        return reserva.montoPagadoEnDinero();
     }
 
     private static BigDecimal porcentaje(BigDecimal valor, BigDecimal porcentaje) {

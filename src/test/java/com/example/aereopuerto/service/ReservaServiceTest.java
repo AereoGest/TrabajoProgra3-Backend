@@ -624,4 +624,52 @@ class ReservaServiceTest {
 
         assertThat(reserva.getEstadoReserva()).isEqualTo(EstadoReserva.PROCESANDO);
     }
+
+    @Test
+    @DisplayName("crearReserva aplica 40% de descuento automático cuando el titular es EMPLEADO o ADMIN")
+    void crearReserva_ParaEmpleadoYAdmin_AplicaDescuentoDel40PorCiento() {
+        User empleado = User.builder().id(20).email("emp@aerogest.com").role(Role.ROLE_EMPLEADO).persona(cliente).build();
+
+        PasajeRequest pasajeReq = new PasajeRequest();
+        pasajeReq.setClasesVuelo(ClasesVuelo.ECONOMICA);
+        pasajeReq.setEquipajeIds(List.of());
+        pasajeReq.setNombre("Juan");
+        pasajeReq.setApellido("Pérez");
+        pasajeReq.setTipoDocumento(Identificador.DNI);
+        pasajeReq.setDocumento("35123456");
+        pasajeReq.setFechaNacimiento(LocalDate.of(1990, 5, 15));
+
+        ReservaRequest request = new ReservaRequest();
+        request.setPersonaId(10);
+        request.setVueloId(5);
+        request.setCantidadPasajes(1);
+        request.setPasajes(List.of(pasajeReq));
+
+        when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
+        when(userRepository.findByPersonaId(10)).thenReturn(Optional.of(empleado));
+        when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
+        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(equipajeRepository.findAllById(List.of())).thenReturn(List.of());
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Base 100000 + 21% imp (21000) = 121000; + 5% serv (6050) = 127050 bruto; 40% desc = 50820 -> final 76230
+        Reserva creada = reservaService.crearReserva(request);
+
+        assertThat(creada.getPorcentajeDescuentoPersonal()).isEqualByComparingTo("40.00");
+        assertThat(creada.getMontoDescuentoPersonal()).isEqualByComparingTo("50820");
+        assertThat(creada.getValor()).isEqualByComparingTo("76230");
+
+        // Mismo beneficio para ROLE_ADMIN
+        empleado.setRole(Role.ROLE_ADMIN);
+        Reserva creadaAdmin = reservaService.crearReserva(request);
+        assertThat(creadaAdmin.getPorcentajeDescuentoPersonal()).isEqualByComparingTo("40.00");
+        assertThat(creadaAdmin.getValor()).isEqualByComparingTo("76230");
+
+        // ROLE_USUARIO no recibe descuento personal
+        empleado.setRole(Role.ROLE_USUARIO);
+        Reserva creadaCliente = reservaService.crearReserva(request);
+        assertThat(creadaCliente.getPorcentajeDescuentoPersonal()).isNull();
+        assertThat(creadaCliente.getMontoDescuentoPersonal()).isNull();
+        assertThat(creadaCliente.getValor()).isEqualByComparingTo("127050");
+    }
 }

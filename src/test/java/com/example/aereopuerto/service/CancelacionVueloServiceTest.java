@@ -45,6 +45,9 @@ class CancelacionVueloServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private MillasService millasService;
+
     @InjectMocks
     private CancelacionVueloService cancelacionVueloService;
 

@@ -459,6 +459,7 @@ public class ReservaService {
         if (reservaDTO.getEstadoReserva() == EstadoReserva.CANCELADA
                 && reserva.getEstadoReserva() != EstadoReserva.CANCELADA) {
             registrarReembolso(reserva, MOTIVO_CANCELADA_POR_AEROLINEA, true);
+            millasService.revertirPorCancelacion(reserva); // SCRUM-96
             liberarAsientosYCancelar(reserva);
         } else {
             reserva.setEstadoReserva(reservaDTO.getEstadoReserva());
@@ -503,6 +504,7 @@ public class ReservaService {
         }
 
         registrarReembolso(reserva, motivo, devolverTotal);
+        millasService.revertirPorCancelacion(reserva); // SCRUM-96: resta las ganadas y devuelve las canjeadas
         liberarAsientosYCancelar(reserva);
     }
 
@@ -564,11 +566,11 @@ public class ReservaService {
         reserva.setMotivoCancelacion(motivo);
     }
 
-    /** Todo lo que pagó el cliente (0 si la reserva no estaba pagada). */
+    /** Todo lo que pagó el cliente en dinero (0 si la reserva no estaba pagada). Las millas vuelven aparte. */
     private static BigDecimal totalPagado(Reserva reserva) {
         boolean pagada = reserva.getEstadoReserva() == EstadoReserva.CONFIRMADO
                 || reserva.getEstadoReserva() == EstadoReserva.ACTIVO;
-        return pagada && reserva.getValor() != null ? reserva.getValor() : BigDecimal.ZERO;
+        return pagada ? reserva.montoPagadoEnDinero() : BigDecimal.ZERO;
     }
 
     /** La factura registra lo que se cobró en dinero (sin la parte que se pagó con millas). */

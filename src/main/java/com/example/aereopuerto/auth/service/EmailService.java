@@ -97,6 +97,38 @@ public class EmailService {
         mailSender.send(message);
     }
 
+    /** Aviso al cliente de que un vuelo comprado fue reprogramado (cambio de estado o de fecha/horario). */
+    @Async
+    public void sendVueloReprogramadoEmail(String toEmail, String nombre, String codigoReserva,
+                                           String rutaVuelo, String horarioAnterior, String horarioNuevo) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(toEmail);
+        message.setSubject("Tu vuelo fue reprogramado - Reserva " + codigoReserva);
+
+        String saludo = (nombre == null || nombre.isBlank() || "Pendiente".equals(nombre))
+                ? "Hola,\n\n" : "Hola " + nombre + ",\n\n";
+
+        StringBuilder cuerpo = new StringBuilder();
+        cuerpo.append(saludo)
+                .append("Te informamos que el vuelo ").append(rutaVuelo)
+                .append(" asociado a tu reserva ").append(codigoReserva)
+                .append(" fue reprogramado.\n\n");
+
+        if (horarioAnterior != null && !horarioAnterior.isBlank()) {
+            cuerpo.append("• Horario anterior: ").append(horarioAnterior).append("\n");
+        }
+        if (horarioNuevo != null && !horarioNuevo.isBlank()) {
+            cuerpo.append("• Nuevo horario: ").append(horarioNuevo).append("\n");
+        }
+        cuerpo.append("\nPodés ver el detalle actualizado en Mis reservas: ")
+                .append(frontendUrl).append("/reservas\n\n")
+                .append("Disculpá las molestias.\n\n")
+                .append("Saludos,\nEl equipo de AeroGest");
+
+        message.setText(cuerpo.toString());
+        mailSender.send(message);
+    }
+
     /** Aviso al cliente de que su reserva fue confirmada tras el pago exitoso. */
     @Async
     public void sendReservaConfirmadaEmail(String toEmail, String nombre, String codigoReserva,

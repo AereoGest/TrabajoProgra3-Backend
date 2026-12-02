@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -45,6 +46,7 @@ public class VueloService {
     private final AvionRepository avionRepository;
     private final PasajeRepository pasajeRepository;
     private final CancelacionVueloService cancelacionVueloService;
+    private final ReprogramacionVueloService reprogramacionVueloService;
     private final AsientoService asientoService;
 
     @Cacheable(value = "vuelos", key = "#id")
@@ -76,6 +78,11 @@ public class VueloService {
         Vuelo vuelo = buscarVuelo(id);
         validarNoFinalizado(vuelo, "modificar");
         estadoVuelo estadoAnterior = vuelo.getEstado();
+        LocalDate fechaSalidaAnterior = vuelo.getFechaSalida();
+        LocalTime horaSalidaAnterior = vuelo.getHoraSalida();
+        LocalDate fechaLlegadaAnterior = vuelo.getFechaLlegada();
+        LocalTime horaLlegadaAnterior = vuelo.getHoraLlegada();
+
         prepararModificacion(vuelo, vueloDTO);
         Vuelo guardado = vueloRepository.save(vuelo);
 
@@ -84,6 +91,16 @@ public class VueloService {
             cancelacionVueloService.cancelarReservasDelVuelo(guardado);
         } else if (guardado.getEstado() != estadoVuelo.CANCELADO) {
             asientoService.sincronizarAsientosVuelo(guardado);
+            boolean pasoAReprogramado = estadoAnterior != estadoVuelo.REPROGRAMADO
+                    && guardado.getEstado() == estadoVuelo.REPROGRAMADO;
+            boolean cambioHorario = !Objects.equals(fechaSalidaAnterior, guardado.getFechaSalida())
+                    || !Objects.equals(horaSalidaAnterior, guardado.getHoraSalida())
+                    || !Objects.equals(fechaLlegadaAnterior, guardado.getFechaLlegada())
+                    || !Objects.equals(horaLlegadaAnterior, guardado.getHoraLlegada());
+            if (pasoAReprogramado || cambioHorario) {
+                reprogramacionVueloService.notificarReprogramacion(
+                        guardado, fechaSalidaAnterior, horaSalidaAnterior, fechaLlegadaAnterior, horaLlegadaAnterior);
+            }
         }
         return guardado;
     }

@@ -33,6 +33,7 @@ public class PasajeService {
     private final ReservaRepository reservaRepository;
     private final AsientoRepository asientoRepository;
     private final AsistenciaRepository asistenciaRepository;
+    private final CapacidadCargaService capacidadCargaService;
 
     @Value("${tarifas.impuesto:0.21}")
     private BigDecimal tasaImpuesto;
@@ -154,6 +155,8 @@ public class PasajeService {
                         .orElseThrow(() -> new EquipajeInvalidoException("Equipaje no encontrado. ID: " + eId)));
             }
         }
+        capacidadCargaService.validarCargaDisponible(
+                vuelo, CapacidadCargaService.calcularPesoTotal(equipajes), pasajeExistente.getId());
 
         // Gestión de asistencia al viajero
         AsistenciaAlViajero asistencia = null;

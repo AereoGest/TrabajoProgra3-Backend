@@ -51,6 +51,9 @@ class VueloServiceTest {
     private CancelacionVueloService cancelacionVueloService;
 
     @Mock
+    private ReprogramacionVueloService reprogramacionVueloService;
+
+    @Mock
     private AsientoService asientoService;
 
     @InjectMocks
@@ -219,6 +222,60 @@ class VueloServiceTest {
         assertEquals(990000.0, actualizado.getPrecioVuelo());
         assertEquals(madrid, actualizado.getAeropuertoDestino());
         verify(cancelacionVueloService, never()).cancelarReservasDelVuelo(any());
+        verify(reprogramacionVueloService).notificarReprogramacion(eq(actualizado), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Modificación que cambia fecha u hora de un vuelo notifica reprogramación aunque siga PROGRAMADO")
+    void actualizarVuelo_cambioHorario_notificaReprogramacion() {
+        LocalTime horaOriginal = LocalTime.of(9, 0);
+        Vuelo existente = Vuelo.builder()
+                .id(3)
+                .estado(estadoVuelo.PROGRAMADO)
+                .fechaSalida(maniana)
+                .horaSalida(horaOriginal)
+                .fechaLlegada(maniana)
+                .horaLlegada(LocalTime.of(21, 0))
+                .build();
+        when(vueloRepository.findById(3)).thenReturn(Optional.of(existente));
+        mockearReferencias();
+        when(vueloRepository.existeConflictoHorario(eq(7), any(), any(), any(), any(), eq(3))).thenReturn(false);
+        when(vueloRepository.save(any(Vuelo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        VueloDTO dto = dtoValido();
+        dto.setEstado(estadoVuelo.PROGRAMADO);
+        dto.setHoraSalida(LocalTime.of(11, 0));
+        dto.setHoraLlegada(LocalTime.of(23, 0));
+
+        Vuelo actualizado = vueloService.actualizarVuelo(3, dto);
+
+        verify(reprogramacionVueloService).notificarReprogramacion(
+                eq(actualizado), eq(maniana), eq(horaOriginal), eq(maniana), eq(LocalTime.of(21, 0)));
+    }
+
+    @Test
+    @DisplayName("Modificación solo de precio sin cambiar horario ni estado REPROGRAMADO no envía notificación")
+    void actualizarVuelo_soloPrecio_noNotificaReprogramacion() {
+        VueloDTO dto = dtoValido();
+        dto.setEstado(estadoVuelo.PROGRAMADO);
+        dto.setPrecioVuelo(920000.0);
+
+        Vuelo existente = Vuelo.builder()
+                .id(3)
+                .estado(estadoVuelo.PROGRAMADO)
+                .fechaSalida(dto.getFechaSalida())
+                .horaSalida(dto.getHoraSalida())
+                .fechaLlegada(dto.getFechaLlegada())
+                .horaLlegada(dto.getHoraLlegada())
+                .build();
+        when(vueloRepository.findById(3)).thenReturn(Optional.of(existente));
+        mockearReferencias();
+        when(vueloRepository.existeConflictoHorario(eq(7), any(), any(), any(), any(), eq(3))).thenReturn(false);
+        when(vueloRepository.save(any(Vuelo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        vueloService.actualizarVuelo(3, dto);
+
+        verify(reprogramacionVueloService, never()).notificarReprogramacion(any(), any(), any(), any(), any());
     }
 
     @Test

@@ -340,7 +340,18 @@ public class PasajeService {
         BigDecimal impuestos = base.multiply(imp).setScale(0, RoundingMode.HALF_UP);
         BigDecimal subtotal = base.add(extras).add(impuestos);
         BigDecimal servicio = subtotal.multiply(serv).setScale(0, RoundingMode.HALF_UP);
-        reserva.setValor(subtotal.add(servicio));
+        BigDecimal totalBruto = subtotal.add(servicio);
+
+        if (reserva.getPorcentajeDescuentoPersonal() != null
+                && reserva.getPorcentajeDescuentoPersonal().signum() > 0) {
+            BigDecimal tasa = reserva.getPorcentajeDescuentoPersonal()
+                    .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+            BigDecimal descuento = PoliticaDescuentoPersonal.calcularDescuento(totalBruto, tasa);
+            reserva.setMontoDescuentoPersonal(descuento);
+            reserva.setValor(totalBruto.subtract(descuento).max(BigDecimal.ZERO));
+        } else {
+            reserva.setValor(totalBruto);
+        }
 
         reservaRepository.save(reserva);
     }

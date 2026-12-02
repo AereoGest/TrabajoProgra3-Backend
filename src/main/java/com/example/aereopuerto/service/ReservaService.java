@@ -72,6 +72,9 @@ public class ReservaService {
     @Value("${tarifas.servicio}")
     private BigDecimal tasaServicio;
 
+    @Value("${tarifas.descuento-personal:0.40}")
+    private BigDecimal tasaDescuentoPersonal = PoliticaDescuentoPersonal.TASA_POR_DEFECTO;
+
     @Cacheable(value = "reservas", key = "#id")
     public Reserva obtenerReservaPorId(Integer id) {
         Reserva reserva = reservaRepository.findById(id)
@@ -113,8 +116,8 @@ public class ReservaService {
                 .orElseThrow(() -> new PersonaInvalidaException(
                         "Usuario no encontrado. ID: " + request.getPersonaId()));
 
-        userRepository.findByPersonaId(persona.getId())
-                .ifPresent(u -> usuarioAutenticadoService.validarCuentaVerificada(u, "realizar una reserva"));
+        Optional<User> usuarioTitular = userRepository.findByPersonaId(persona.getId());
+        usuarioTitular.ifPresent(u -> usuarioAutenticadoService.validarCuentaVerificada(u, "realizar una reserva"));
 
         Vuelo vuelo = vueloRepository.findById(request.getVueloId())
                 .orElseThrow(() -> new ReservaInvalidaException(
@@ -212,7 +215,18 @@ public class ReservaService {
 
         capacidadCargaService.validarCargaDisponible(vuelo, pesoTotalEquipaje, null);
 
-        reserva.setValor(calcularTotal(base, extras));
+        BigDecimal totalBruto = calcularTotal(base, extras);
+        if (usuarioTitular.map(PoliticaDescuentoPersonal::aplicaDescuento).orElse(false)) {
+            BigDecimal tasa = PoliticaDescuentoPersonal.tasaEfectiva(tasaDescuentoPersonal);
+            BigDecimal descuento = PoliticaDescuentoPersonal.calcularDescuento(totalBruto, tasa);
+            reserva.setPorcentajeDescuentoPersonal(PoliticaDescuentoPersonal.porcentajeVisible(tasa));
+            reserva.setMontoDescuentoPersonal(descuento);
+            reserva.setValor(totalBruto.subtract(descuento).max(BigDecimal.ZERO));
+        } else {
+            reserva.setPorcentajeDescuentoPersonal(null);
+            reserva.setMontoDescuentoPersonal(null);
+            reserva.setValor(totalBruto);
+        }
         Reserva guardada = reservaRepository.save(reserva);
         enriquecerEmailPersona(guardada);
         return guardada;

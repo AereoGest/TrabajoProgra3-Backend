@@ -43,6 +43,8 @@ class PasajeServiceTest {
     private AsientoRepository asientoRepository;
     @Mock
     private AsistenciaRepository asistenciaRepository;
+    @Mock
+    private CapacidadCargaService capacidadCargaService;
 
     @InjectMocks
     private PasajeService pasajeService;
@@ -248,5 +250,33 @@ class PasajeServiceTest {
         assertThat(reserva.getEstadoReserva()).isEqualTo(EstadoReserva.CANCELADA);
         verify(pasajeRepository).delete(pasaje1);
         verify(reservaRepository).save(reserva);
+    }
+
+    @Test
+    @DisplayName("editarPasaje rechaza agregar equipaje que supera la capacidad de carga del avión")
+    void editarPasaje_SuperaCapacidadCarga_LanzaExcepcion() {
+        Equipaje bodega = Equipaje.builder().id(3).peso(30.0).precio(20000.0).build();
+        PasajeDTO dto = new PasajeDTO();
+        dto.setReservaId(50);
+        dto.setVueloId(5);
+        dto.setAsientoId(10);
+        dto.setClasesVuelo(ClasesVuelo.ECONOMICA);
+        dto.setNombre("Juan");
+        dto.setApellido("Pérez");
+        dto.setTipoDocumento(Identificador.DNI);
+        dto.setDocumento("35111222");
+        dto.setFechaNacimiento(LocalDate.of(1990, 5, 10));
+        dto.setEquipajeIds(List.of(3));
+
+        when(pasajeRepository.findById(100)).thenReturn(Optional.of(pasaje1));
+        when(equipajeRepository.findById(3)).thenReturn(Optional.of(bodega));
+        doThrow(new ReservaInvalidaException("La carga de equipaje solicitada supera la capacidad disponible"))
+                .when(capacidadCargaService).validarCargaDisponible(vuelo, 30.0, 100);
+
+        assertThatThrownBy(() -> pasajeService.editarPasaje(100, dto))
+                .isInstanceOf(ReservaInvalidaException.class)
+                .hasMessageContaining("supera la capacidad");
+
+        verify(pasajeRepository, never()).save(any());
     }
 }

@@ -64,6 +64,7 @@ public class ReservaService {
     private final UsuarioAutenticadoService usuarioAutenticadoService;
     private final EmailService emailService;
     private final MillasService millasService;
+    private final CapacidadCargaService capacidadCargaService;
 
     @Value("${tarifas.impuesto}")
     private BigDecimal tasaImpuesto;
@@ -138,6 +139,7 @@ public class ReservaService {
 
         BigDecimal base = BigDecimal.ZERO;
         BigDecimal extras = BigDecimal.ZERO;
+        double pesoTotalEquipaje = 0.0;
 
         for (int i = 0; i < request.getPasajes().size(); i++) {
             PasajeRequest p = request.getPasajes().get(i);
@@ -178,6 +180,7 @@ public class ReservaService {
             for (Equipaje e : equipajes) {
                 extras = extras.add(BigDecimal.valueOf(e.getPrecio() != null ? e.getPrecio() : 0));
             }
+            pesoTotalEquipaje += CapacidadCargaService.calcularPesoTotal(equipajes);
 
             AsistenciaAlViajero asistencia = null;
             if (p.getAsistenciaId() != null) {
@@ -206,6 +209,8 @@ public class ReservaService {
                     .email(p.getEmail())
                     .build());
         }
+
+        capacidadCargaService.validarCargaDisponible(vuelo, pesoTotalEquipaje, null);
 
         reserva.setValor(calcularTotal(base, extras));
         Reserva guardada = reservaRepository.save(reserva);

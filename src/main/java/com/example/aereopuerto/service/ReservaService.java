@@ -64,12 +64,16 @@ public class ReservaService {
     private final UsuarioAutenticadoService usuarioAutenticadoService;
     private final EmailService emailService;
     private final MillasService millasService;
+    private final CapacidadCargaService capacidadCargaService;
 
     @Value("${tarifas.impuesto}")
     private BigDecimal tasaImpuesto;
 
     @Value("${tarifas.servicio}")
     private BigDecimal tasaServicio;
+
+    @Value("${tarifas.descuento-personal:0.40}")
+    private BigDecimal tasaDescuentoPersonal = PoliticaDescuentoPersonal.TASA_POR_DEFECTO;
 
     @Cacheable(value = "reservas", key = "#id")
     public Reserva obtenerReservaPorId(Integer id) {
@@ -112,8 +116,8 @@ public class ReservaService {
                 .orElseThrow(() -> new PersonaInvalidaException(
                         "Usuario no encontrado. ID: " + request.getPersonaId()));
 
-        userRepository.findByPersonaId(persona.getId())
-                .ifPresent(u -> usuarioAutenticadoService.validarCuentaVerificada(u, "realizar una reserva"));
+        Optional<User> usuarioTitular = userRepository.findByPersonaId(persona.getId());
+        usuarioTitular.ifPresent(u -> usuarioAutenticadoService.validarCuentaVerificada(u, "realizar una reserva"));
 
         Vuelo vuelo = vueloRepository.findById(request.getVueloId())
                 .orElseThrow(() -> new ReservaInvalidaException(
@@ -138,6 +142,7 @@ public class ReservaService {
 
         BigDecimal base = BigDecimal.ZERO;
         BigDecimal extras = BigDecimal.ZERO;
+        double pesoTotalEquipaje = 0.0;
 
         for (int i = 0; i < request.getPasajes().size(); i++) {
             PasajeRequest p = request.getPasajes().get(i);
@@ -178,6 +183,7 @@ public class ReservaService {
             for (Equipaje e : equipajes) {
                 extras = extras.add(BigDecimal.valueOf(e.getPrecio() != null ? e.getPrecio() : 0));
             }
+            pesoTotalEquipaje += CapacidadCargaService.calcularPesoTotal(equipajes);
 
             AsistenciaAlViajero asistencia = null;
             if (p.getAsistenciaId() != null) {
@@ -207,7 +213,20 @@ public class ReservaService {
                     .build());
         }
 
-        reserva.setValor(calcularTotal(base, extras));
+        capacidadCargaService.validarCargaDisponible(vuelo, pesoTotalEquipaje, null);
+
+        BigDecimal totalBruto = calcularTotal(base, extras);
+        if (usuarioTitular.map(PoliticaDescuentoPersonal::aplicaDescuento).orElse(false)) {
+            BigDecimal tasa = PoliticaDescuentoPersonal.tasaEfectiva(tasaDescuentoPersonal);
+            BigDecimal descuento = PoliticaDescuentoPersonal.calcularDescuento(totalBruto, tasa);
+            reserva.setPorcentajeDescuentoPersonal(PoliticaDescuentoPersonal.porcentajeVisible(tasa));
+            reserva.setMontoDescuentoPersonal(descuento);
+            reserva.setValor(totalBruto.subtract(descuento).max(BigDecimal.ZERO));
+        } else {
+            reserva.setPorcentajeDescuentoPersonal(null);
+            reserva.setMontoDescuentoPersonal(null);
+            reserva.setValor(totalBruto);
+        }
         Reserva guardada = reservaRepository.save(reserva);
         enriquecerEmailPersona(guardada);
         return guardada;
@@ -440,6 +459,7 @@ public class ReservaService {
         if (reservaDTO.getEstadoReserva() == EstadoReserva.CANCELADA
                 && reserva.getEstadoReserva() != EstadoReserva.CANCELADA) {
             registrarReembolso(reserva, MOTIVO_CANCELADA_POR_AEROLINEA, true);
+            millasService.revertirPorCancelacion(reserva); // SCRUM-96
             liberarAsientosYCancelar(reserva);
         } else {
             reserva.setEstadoReserva(reservaDTO.getEstadoReserva());
@@ -484,6 +504,7 @@ public class ReservaService {
         }
 
         registrarReembolso(reserva, motivo, devolverTotal);
+        millasService.revertirPorCancelacion(reserva); // SCRUM-96: resta las ganadas y devuelve las canjeadas
         liberarAsientosYCancelar(reserva);
     }
 
@@ -545,11 +566,11 @@ public class ReservaService {
         reserva.setMotivoCancelacion(motivo);
     }
 
-    /** Todo lo que pagó el cliente (0 si la reserva no estaba pagada). */
+    /** Todo lo que pagó el cliente en dinero (0 si la reserva no estaba pagada). Las millas vuelven aparte. */
     private static BigDecimal totalPagado(Reserva reserva) {
         boolean pagada = reserva.getEstadoReserva() == EstadoReserva.CONFIRMADO
                 || reserva.getEstadoReserva() == EstadoReserva.ACTIVO;
-        return pagada && reserva.getValor() != null ? reserva.getValor() : BigDecimal.ZERO;
+        return pagada ? reserva.montoPagadoEnDinero() : BigDecimal.ZERO;
     }
 
     /** La factura registra lo que se cobró en dinero (sin la parte que se pagó con millas). */

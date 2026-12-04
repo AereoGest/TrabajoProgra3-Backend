@@ -67,6 +67,14 @@ public class Reserva implements Serializable {
     @Column(name = "millas_canjeadas")
     private Integer millasCanjeadas;
 
+    /** Porcentaje de descuento aplicado por rol EMPLEADO/ADMIN (SCRUM-114). */
+    @Column(name = "porcentaje_descuento_personal", precision = 5, scale = 2)
+    private BigDecimal porcentajeDescuentoPersonal;
+
+    /** Monto descontado por beneficio de personal (SCRUM-114). */
+    @Column(name = "monto_descuento_personal", precision = 12, scale = 2)
+    private BigDecimal montoDescuentoPersonal;
+
     @OneToMany(mappedBy = "reserva", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     @ToString.Exclude

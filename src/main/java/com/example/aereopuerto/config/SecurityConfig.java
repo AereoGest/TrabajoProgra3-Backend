@@ -147,6 +147,10 @@ public class SecurityConfig {
                                 "/api/asignacion/**"
                         ).hasRole("ADMIN")
 
+                        .requestMatchers(HttpMethod.GET, "/destinos", "/destinos/*/reviews").permitAll()
+                        .requestMatchers("/mis-destinos-viajados").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/destinos/*/reviews").authenticated()
+
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session

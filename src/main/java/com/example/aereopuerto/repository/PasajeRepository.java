@@ -1,11 +1,14 @@
 package com.example.aereopuerto.repository;
 
+import com.example.aereopuerto.model.Aeropuerto;
 import com.example.aereopuerto.model.Pasaje;
 import com.example.aereopuerto.model.enums.EstadoReserva;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 public interface PasajeRepository extends JpaRepository<Pasaje, Integer> {
@@ -29,6 +32,36 @@ public interface PasajeRepository extends JpaRepository<Pasaje, Integer> {
                                @Param("cancelada") EstadoReserva cancelada);
 
     @Query("""
+    select count(p) > 0
+    from Pasaje p
+    join p.reserva r
+    join p.vuelo v
+    where r.persona.id = :personaId
+      and r.estadoReserva = :estado
+      and v.aeropuertoDestino.id = :aeropuertoId
+      and (v.fechaLlegada < :hoy
+           or (v.fechaLlegada = :hoy and v.horaLlegada < :ahora))
+""")
+    boolean haViajadoA(@Param("personaId") Integer personaId,
+                       @Param("aeropuertoId") Integer aeropuertoId,
+                       @Param("estado") EstadoReserva estado,
+                       @Param("hoy") LocalDate hoy,
+                       @Param("ahora") LocalTime ahora);
+
+    @Query("""
+    select distinct v.aeropuertoDestino
+    from Pasaje p
+    join p.reserva r
+    join p.vuelo v
+    where r.persona.id = :personaId
+      and r.estadoReserva = :estado
+      and (v.fechaLlegada < :hoy
+           or (v.fechaLlegada = :hoy and v.horaLlegada < :ahora))
+""")
+    List<Aeropuerto> destinosViajados(@Param("personaId") Integer personaId,
+                                      @Param("estado") EstadoReserva estado,
+                                      @Param("hoy") LocalDate hoy,
+                                      @Param("ahora") LocalTime ahora);
             SELECT COALESCE(SUM(e.peso), 0.0) FROM Pasaje p
             JOIN p.equipajes e
             WHERE p.vuelo.id = :vueloId

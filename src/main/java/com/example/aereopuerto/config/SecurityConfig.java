@@ -117,6 +117,11 @@ public class SecurityConfig {
                         ).hasRole("ADMIN")
 
                         .requestMatchers(
+                                "/api/alertas-precio",
+                                "/api/alertas-precio/**"
+                        ).hasAnyRole("USUARIO", "EMPLEADO", "ADMIN")
+
+                        .requestMatchers(
                                 "/api/reservas/**",
                                 "/api/personas/**",
                                 "/api/pasajes/**",

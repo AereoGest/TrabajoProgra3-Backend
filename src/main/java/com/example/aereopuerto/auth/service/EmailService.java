@@ -156,6 +156,57 @@ public class EmailService {
         mailSender.send(message);
     }
 
+    /** Aviso automático cuando cambia el precio de un vuelo seguido en alertas o favoritos (SCRUM-97). */
+    @Async
+    public void sendCambioPrecioVueloEmail(String toEmail,
+                                           String nombre,
+                                           String rutaVuelo,
+                                           String fechaSalida,
+                                           Double precioAnterior,
+                                           Double precioNuevo,
+                                           String motivo) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(toEmail);
+
+        boolean bajo = precioAnterior != null && precioNuevo != null && precioNuevo < precioAnterior;
+        message.setSubject(bajo
+                ? "¡Bajó el precio de tu vuelo! - " + rutaVuelo
+                : "Actualización de precio de vuelo - " + rutaVuelo);
+
+        String saludo = (nombre == null || nombre.isBlank() || "Pendiente".equals(nombre))
+                ? "Hola,\n\n" : "Hola " + nombre + ",\n\n";
+
+        String anteriorStr = precioAnterior != null ? formatearMonto(BigDecimal.valueOf(precioAnterior)) : "—";
+        String nuevoStr = precioNuevo != null ? formatearMonto(BigDecimal.valueOf(precioNuevo)) : "—";
+
+        String variacion = "";
+        if (precioAnterior != null && precioNuevo != null && precioAnterior > 0) {
+            double diff = precioNuevo - precioAnterior;
+            long pct = Math.round((Math.abs(diff) / precioAnterior) * 100.0);
+            String diffStr = formatearMonto(BigDecimal.valueOf(Math.abs(diff)));
+            variacion = diff < 0
+                    ? "• Variación: bajó " + diffStr + " (-" + pct + "%)\n"
+                    : "• Variación: subió " + diffStr + " (+" + pct + "%)\n";
+        }
+
+        String motivoTexto = (motivo != null && !motivo.isBlank()) ? motivo : "alertas o favoritos";
+
+        message.setText(saludo +
+                "Te avisamos que cambió el precio de un vuelo incluido en tus " + motivoTexto + ":\n\n" +
+                "• Vuelo: " + rutaVuelo + "\n" +
+                (fechaSalida != null && !fechaSalida.isBlank() ? "• Salida: " + fechaSalida + "\n" : "") +
+                "• Precio anterior: " + anteriorStr + "\n" +
+                "• Nuevo precio: " + nuevoStr + "\n" +
+                variacion + "\n" +
+                "Podés revisar el vuelo y realizar tu compra en:\n" +
+                frontendUrl + "/vuelos\n\n" +
+                "Para gestionar tus alertas activas ingresá a:\n" +
+                frontendUrl + "/alertas\n\n" +
+                "Saludos,\nEl equipo de AeroGest");
+
+        mailSender.send(message);
+    }
+
     private static String formatearMonto(BigDecimal monto) {
         return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("es-AR")).format(monto);
     }

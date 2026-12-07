@@ -54,6 +54,9 @@ class VueloServiceTest {
     private ReprogramacionVueloService reprogramacionVueloService;
 
     @Mock
+    private NotificacionPrecioVueloService notificacionPrecioVueloService;
+
+    @Mock
     private AsientoService asientoService;
 
     @InjectMocks
@@ -513,5 +516,74 @@ class VueloServiceTest {
         assertEquals(100, creado.getAsientosEconomica());
         assertEquals(120, creado.capacidadTotalEfectiva());
         verify(asientoService).sincronizarAsientosVuelo(creado);
+    }
+
+    @Test
+    @DisplayName("Al modificar el precio de un vuelo operativo se dispara la notificación automática de cambio de precio")
+    void actualizarVuelo_cambioPrecio_notificaCambioPrecio() {
+        Vuelo existente = Vuelo.builder()
+                .id(15)
+                .aeropuertoOrigen(ezeiza)
+                .aeropuertoDestino(madrid)
+                .avion(avionDisponible)
+                .fechaSalida(maniana)
+                .horaSalida(LocalTime.of(10, 0))
+                .fechaLlegada(maniana)
+                .horaLlegada(LocalTime.of(22, 0))
+                .precioVuelo(900000.0)
+                .escala(false)
+                .estado(estadoVuelo.PROGRAMADO)
+                .asientosPrimera(8)
+                .asientosEjecutiva(24)
+                .asientosEconomica(148)
+                .build();
+
+        when(vueloRepository.findById(15)).thenReturn(Optional.of(existente));
+        mockearReferencias();
+        when(vueloRepository.existeConflictoHorario(eq(7), any(), any(), any(), any(), eq(15))).thenReturn(false);
+        when(vueloRepository.save(any(Vuelo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        VueloDTO dto = dtoValido();
+        dto.setEstado(estadoVuelo.PROGRAMADO);
+        dto.setPrecioVuelo(780000.0);
+
+        Vuelo actualizado = vueloService.actualizarVuelo(15, dto);
+
+        assertEquals(780000.0, actualizado.getPrecioVuelo());
+        verify(notificacionPrecioVueloService).notificarCambioPrecio(actualizado, 900000.0, 780000.0);
+    }
+
+    @Test
+    @DisplayName("Al modificar un vuelo sin cambiar su precio no se dispara notificación de precio")
+    void actualizarVuelo_mismoPrecio_noNotificaCambioPrecio() {
+        Vuelo existente = Vuelo.builder()
+                .id(16)
+                .aeropuertoOrigen(ezeiza)
+                .aeropuertoDestino(madrid)
+                .avion(avionDisponible)
+                .fechaSalida(maniana)
+                .horaSalida(LocalTime.of(10, 0))
+                .fechaLlegada(maniana)
+                .horaLlegada(LocalTime.of(22, 0))
+                .precioVuelo(850000.0)
+                .escala(false)
+                .estado(estadoVuelo.PROGRAMADO)
+                .asientosPrimera(8)
+                .asientosEjecutiva(24)
+                .asientosEconomica(148)
+                .build();
+
+        when(vueloRepository.findById(16)).thenReturn(Optional.of(existente));
+        mockearReferencias();
+        when(vueloRepository.existeConflictoHorario(eq(7), any(), any(), any(), any(), eq(16))).thenReturn(false);
+        when(vueloRepository.save(any(Vuelo.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        VueloDTO dto = dtoValido();
+        dto.setEstado(estadoVuelo.PROGRAMADO);
+        dto.setPrecioVuelo(850000.0);
+
+        vueloService.actualizarVuelo(16, dto);
+
+        verifyNoInteractions(notificacionPrecioVueloService);
     }
 }

@@ -24,9 +24,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -81,6 +83,8 @@ class ReservaServiceTest {
     private MillasService millasService;
     @Mock
     private CapacidadCargaService capacidadCargaService;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private ReservaService reservaService;
@@ -546,6 +550,15 @@ class ReservaServiceTest {
         verify(facturaRepository).save(any(Factura.class));
         verify(carritoService).clearCarrito(10, 10);
         verify(emailService).sendReservaConfirmadaEmail(anyString(), anyString(), eq("AC-PAGO-001"), anyString(), any(BigDecimal.class));
+
+        ArgumentCaptor<ReciboPagoEvent> reciboCaptor = ArgumentCaptor.forClass(ReciboPagoEvent.class);
+        verify(eventPublisher).publishEvent(reciboCaptor.capture());
+        ReciboPagoEvent recibo = reciboCaptor.getValue();
+        assertThat(recibo.emailDestinatario()).isEqualTo("juan@aerogest.com");
+        assertThat(recibo.codigoReserva()).isEqualTo("AC-PAGO-001");
+        assertThat(recibo.cuil()).isEqualTo("20351234561");
+        assertThat(recibo.situacionFiscal()).isEqualTo("Consumidor Final");
+        assertThat(recibo.totalCobradoEnDinero()).isEqualByComparingTo("125000.00");
     }
 
     @Test

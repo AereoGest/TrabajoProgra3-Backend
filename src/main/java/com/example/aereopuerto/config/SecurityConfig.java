@@ -46,6 +46,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/vuelos/disponibles", "/api/vuelos/disponibles/filtrar", "/api/vuelos/{id}", "/api/vuelos/{id}/capacidad-carga").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/asientos/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/config/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/descuentos/vigentes", "/api/descuentos/vuelo/{vueloId}").permitAll()
+                        .requestMatchers("/api/descuentos", "/api/descuentos/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/mercadopago/public-key").permitAll()
 
                         .requestMatchers("/api/auth/completarPerfil", "/api/auth/toggle-2fa", "/api/auth/2fa/**").hasAnyAuthority("ROLE_INCOMPLETO", "ROLE_USUARIO", "ROLE_EMPLEADO", "ROLE_ADMIN")
@@ -115,6 +117,11 @@ public class SecurityConfig {
                                                   "/api/asignacion/{id}"
 
                         ).hasRole("ADMIN")
+
+                        .requestMatchers(
+                                "/api/alertas-precio",
+                                "/api/alertas-precio/**"
+                        ).hasAnyRole("USUARIO", "EMPLEADO", "ADMIN")
 
                         .requestMatchers(
                                 "/api/reservas/**",

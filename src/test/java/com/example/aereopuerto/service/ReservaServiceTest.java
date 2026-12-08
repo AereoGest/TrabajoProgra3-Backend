@@ -85,6 +85,7 @@ class ReservaServiceTest {
     private CapacidadCargaService capacidadCargaService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    private DescuentoVueloService descuentoVueloService;
 
     @InjectMocks
     private ReservaService reservaService;
@@ -721,5 +722,42 @@ class ReservaServiceTest {
                 .hasMessageContaining("supera la capacidad");
 
         verify(reservaRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("crearReserva aplica descuento promocional vigente del vuelo al calcular el total")
+    void crearReserva_ConDescuentoPromocionalVuelo_AplicaSobrePrecioBase() {
+        DescuentoVuelo promo = DescuentoVuelo.builder()
+                .id(1).vuelo(vuelo).porcentaje(20.0)
+                .fechaInicio(LocalDate.now().minusDays(1))
+                .fechaFin(LocalDate.now().plusDays(5))
+                .activo(true).build();
+
+        PasajeRequest pasajeReq = new PasajeRequest();
+        pasajeReq.setClasesVuelo(ClasesVuelo.ECONOMICA);
+        pasajeReq.setEquipajeIds(List.of());
+        pasajeReq.setNombre("Juan");
+        pasajeReq.setApellido("Pérez");
+        pasajeReq.setTipoDocumento(Identificador.DNI);
+        pasajeReq.setDocumento("35123456");
+        pasajeReq.setFechaNacimiento(LocalDate.of(1990, 5, 15));
+
+        ReservaRequest request = new ReservaRequest();
+        request.setPersonaId(10);
+        request.setVueloId(5);
+        request.setCantidadPasajes(1);
+        request.setPasajes(List.of(pasajeReq));
+
+        when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
+        when(userRepository.findByPersonaId(10)).thenReturn(Optional.empty());
+        when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
+        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(equipajeRepository.findAllById(List.of())).thenReturn(List.of());
+        when(descuentoVueloService.obtenerVigentePorVuelo(5)).thenReturn(Optional.of(promo));
+        when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // 100000 - 20% = 80000 base; +21% imp (16800) = 96800; +5% serv (4840) = 101640
+        Reserva creada = reservaService.crearReserva(request);
+        assertThat(creada.getValor()).isEqualByComparingTo("101640");
     }
 }

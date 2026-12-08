@@ -67,6 +67,7 @@ public class ReservaService {
     private final MillasService millasService;
     private final CapacidadCargaService capacidadCargaService;
     private final ApplicationEventPublisher eventPublisher;
+    private final DescuentoVueloService descuentoVueloService;
 
     @Value("${tarifas.impuesto}")
     private BigDecimal tasaImpuesto;
@@ -145,11 +146,14 @@ public class ReservaService {
         BigDecimal base = BigDecimal.ZERO;
         BigDecimal extras = BigDecimal.ZERO;
         double pesoTotalEquipaje = 0.0;
+        BigDecimal precioUnitarioVuelo = descuentoVueloService.obtenerVigentePorVuelo(vuelo.getId())
+                .map(d -> d.calcularPrecioConDescuento(vuelo.getPrecioVuelo()))
+                .orElseGet(() -> BigDecimal.valueOf(vuelo.getPrecioVuelo()));
 
         for (int i = 0; i < request.getPasajes().size(); i++) {
             PasajeRequest p = request.getPasajes().get(i);
             int nro = i + 1;
-            base = base.add(BigDecimal.valueOf(vuelo.getPrecioVuelo()));
+            base = base.add(precioUnitarioVuelo);
             Asiento asiento = null;
             if (p.getAsientoId() != null) {
                 asiento = asientoRepository.findById(p.getAsientoId())

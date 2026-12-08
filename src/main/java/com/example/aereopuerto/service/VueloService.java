@@ -47,6 +47,7 @@ public class VueloService {
     private final PasajeRepository pasajeRepository;
     private final CancelacionVueloService cancelacionVueloService;
     private final ReprogramacionVueloService reprogramacionVueloService;
+    private final NotificacionPrecioVueloService notificacionPrecioVueloService;
     private final AsientoService asientoService;
 
     @Cacheable(value = "vuelos", key = "#id")
@@ -82,6 +83,7 @@ public class VueloService {
         LocalTime horaSalidaAnterior = vuelo.getHoraSalida();
         LocalDate fechaLlegadaAnterior = vuelo.getFechaLlegada();
         LocalTime horaLlegadaAnterior = vuelo.getHoraLlegada();
+        Double precioAnterior = vuelo.getPrecioVuelo();
 
         prepararModificacion(vuelo, vueloDTO);
         Vuelo guardado = vueloRepository.save(vuelo);
@@ -100,6 +102,11 @@ public class VueloService {
             if (pasoAReprogramado || cambioHorario) {
                 reprogramacionVueloService.notificarReprogramacion(
                         guardado, fechaSalidaAnterior, horaSalidaAnterior, fechaLlegadaAnterior, horaLlegadaAnterior);
+            }
+            boolean cambioPrecio = precioAnterior != null && guardado.getPrecioVuelo() != null
+                    && Math.abs(precioAnterior - guardado.getPrecioVuelo()) > 0.009;
+            if (cambioPrecio) {
+                notificacionPrecioVueloService.notificarCambioPrecio(guardado, precioAnterior, guardado.getPrecioVuelo());
             }
         }
         return guardado;

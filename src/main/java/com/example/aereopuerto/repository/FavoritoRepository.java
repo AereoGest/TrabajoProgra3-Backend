@@ -11,4 +11,5 @@ import java.util.Optional;
 public interface FavoritoRepository extends JpaRepository<Favorito, Integer> {
     List<Favorito> findByPersonaId(Integer personaId);
     Optional<Favorito> findByPersonaIdAndVueloId(Integer personaId, Integer vueloId);
+    List<Favorito> findByVueloId(Integer vueloId);
 }

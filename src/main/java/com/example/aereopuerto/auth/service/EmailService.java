@@ -1,5 +1,7 @@
 package com.example.aereopuerto.auth.service;
 
+import com.example.aereopuerto.model.enums.MetodosDePago;
+import com.example.aereopuerto.service.ReciboPagoEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
@@ -9,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 @Service
@@ -154,6 +157,102 @@ public class EmailService {
                 "Saludos,\nEl equipo de AeroGest");
 
         mailSender.send(message);
+    }
+
+    /** Envía al cliente el recibo/comprobante detallado del pago aprobado (SCRUM-93). */
+    @Async
+    public void sendReciboPagoEmail(ReciboPagoEvent recibo) {
+        if (recibo == null || recibo.emailDestinatario() == null || recibo.emailDestinatario().isBlank()) {
+            return;
+        }
+        String nroComprobante = recibo.facturaId() != null
+                ? String.format("REC-%06d", recibo.facturaId())
+                : recibo.codigoReserva();
+
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(recibo.emailDestinatario());
+        message.setSubject("Recibo de pago " + nroComprobante + " - Reserva " + recibo.codigoReserva());
+
+        String saludo = (recibo.nombreTitular() == null || recibo.nombreTitular().isBlank() || "Pendiente".equals(recibo.nombreTitular()))
+                ? "Hola,\n\n" : "Hola " + recibo.nombreTitular() + ",\n\n";
+
+        StringBuilder cuerpo = new StringBuilder();
+        cuerpo.append(saludo)
+                .append("Adjuntamos el recibo oficial de tu compra en AeroGest:\n\n")
+                .append("── Comprobante de pago ──\n")
+                .append("• N.º de comprobante: ").append(nroComprobante).append("\n")
+                .append("• Código de reserva: ").append(recibo.codigoReserva()).append("\n");
+
+        if (recibo.fechaEmision() != null) {
+            cuerpo.append("• Fecha de emisión: ")
+                    .append(recibo.fechaEmision().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")))
+                    .append("\n");
+        }
+        if (recibo.mercadoPagoId() != null) {
+            cuerpo.append("• ID de operación: ").append(recibo.mercadoPagoId()).append("\n");
+        }
+        if (recibo.cuil() != null && !recibo.cuil().isBlank()) {
+            cuerpo.append("• CUIL/CUIT: ").append(recibo.cuil()).append("\n");
+        }
+        if (recibo.situacionFiscal() != null && !recibo.situacionFiscal().isBlank()) {
+            cuerpo.append("• Situación fiscal: ").append(recibo.situacionFiscal()).append("\n");
+        }
+        cuerpo.append("• Medio de pago: ").append(etiquetaMetodoPago(recibo.metodoDePago()));
+        if (recibo.cuotas() != null && recibo.cuotas() > 1) {
+            cuerpo.append(" (").append(recibo.cuotas()).append(" cuotas)");
+        }
+        cuerpo.append("\n");
+
+        if (recibo.descripcionVuelo() != null && !recibo.descripcionVuelo().isBlank()) {
+            cuerpo.append("\n── Detalle del viaje ──\n")
+                    .append("• Vuelo: ").append(recibo.descripcionVuelo()).append("\n");
+        }
+        if (recibo.pasajeros() != null && !recibo.pasajeros().isEmpty()) {
+            cuerpo.append("• Pasajeros:\n");
+            for (String p : recibo.pasajeros()) {
+                cuerpo.append("  - ").append(p).append("\n");
+            }
+        }
+
+        cuerpo.append("\n── Resumen de importes ──\n");
+        if (recibo.montoDescuentoPersonal() != null && recibo.montoDescuentoPersonal().signum() > 0) {
+            cuerpo.append("• Descuento personal");
+            if (recibo.porcentajeDescuentoPersonal() != null) {
+                cuerpo.append(" (").append(recibo.porcentajeDescuentoPersonal().stripTrailingZeros().toPlainString()).append("%)");
+            }
+            cuerpo.append(": -").append(formatearMonto(recibo.montoDescuentoPersonal())).append("\n");
+        }
+        if (recibo.valorReserva() != null) {
+            cuerpo.append("• Importe de la reserva: ").append(formatearMonto(recibo.valorReserva())).append("\n");
+        }
+        if (recibo.millasCanjeadas() != null && recibo.millasCanjeadas() > 0) {
+            cuerpo.append("• Millas canjeadas: ").append(recibo.millasCanjeadas())
+                    .append(" (-").append(formatearMonto(BigDecimal.valueOf(recibo.millasCanjeadas()))).append(")\n");
+        }
+        BigDecimal totalDinero = recibo.totalCobradoEnDinero() != null ? recibo.totalCobradoEnDinero() : BigDecimal.ZERO;
+        cuerpo.append("• Total abonado: ").append(formatearMonto(totalDinero)).append("\n");
+        if (recibo.millasGanadas() != null && recibo.millasGanadas() > 0) {
+            cuerpo.append("• Millas sumadas por esta compra: ").append(recibo.millasGanadas()).append("\n");
+        }
+
+        cuerpo.append("\nPodés consultar tus reservas y comprobantes en: ")
+                .append(frontendUrl).append("/reservas\n\n")
+                .append("Conservá este correo como constancia de pago.\n\n")
+                .append("Saludos,\nEl equipo de AeroGest");
+
+        message.setText(cuerpo.toString());
+        mailSender.send(message);
+    }
+
+    private static String etiquetaMetodoPago(MetodosDePago metodo) {
+        if (metodo == null) return "Mercado Pago";
+        return switch (metodo) {
+            case TARJETA_CREDITO -> "Tarjeta de crédito";
+            case TARJETA_DEBITO -> "Tarjeta de débito";
+            case TRANSFERENCIA -> "Transferencia bancaria";
+            case MERCADOPAGO -> "Mercado Pago";
+            case MILLAS -> "Millas AeroGest";
+        };
     }
 
     /** Aviso automático cuando cambia el precio de un vuelo seguido en alertas o favoritos (SCRUM-97). */

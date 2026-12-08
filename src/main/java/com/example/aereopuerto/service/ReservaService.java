@@ -25,6 +25,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
@@ -65,6 +66,7 @@ public class ReservaService {
     private final EmailService emailService;
     private final MillasService millasService;
     private final CapacidadCargaService capacidadCargaService;
+    private final ApplicationEventPublisher eventPublisher;
     private final DescuentoVueloService descuentoVueloService;
 
     @Value("${tarifas.impuesto}")
@@ -291,30 +293,28 @@ public class ReservaService {
                 reserva.setEstadoReserva(EstadoReserva.CONFIRMADO);
                 millasService.acreditarCompra(reserva); // SCRUM-95: suma 1 milla cada $100 pagados
                 reservaRepository.save(reserva);
-                crearFactura(reserva, pago, cuil, montoACobrar, pagaTodoConMillas);
+                Factura factura = crearFactura(reserva, pago, cuil, montoACobrar, pagaTodoConMillas);
                 try {
                     Integer personaId = reserva.getPersona().getId();
                     carritoService.clearCarrito(personaId, carritoService.getCarritoByPersonaId(personaId).getId());
                 } catch (Exception e) {
                     log.warn("No se pudo vaciar el carrito para el usuario {}: {}", reserva.getPersona().getId(), e.getMessage());
                 }
+                String destinatario = (usuarioAutenticado != null && usuarioAutenticado.getEmail() != null)
+                        ? usuarioAutenticado.getEmail()
+                        : pago.getPayerEmail();
+                String nombreTitular = reserva.getPersona() != null ? reserva.getPersona().getNombre() : "Pasajero";
+                String descripcionVuelo = construirDescripcionVuelo(reserva);
                 try {
-                    String destinatario = (usuarioAutenticado != null && usuarioAutenticado.getEmail() != null)
-                            ? usuarioAutenticado.getEmail()
-                            : pago.getPayerEmail();
-                    String nombreTitular = reserva.getPersona() != null ? reserva.getPersona().getNombre() : "Pasajero";
-                    String descripcionVuelo = "";
-                    if (reserva.getPasajes() != null && !reserva.getPasajes().isEmpty() && reserva.getPasajes().get(0).getVuelo() != null) {
-                        var v = reserva.getPasajes().get(0).getVuelo();
-                        String orig = (v.getAeropuertoOrigen() != null ? v.getAeropuertoOrigen().getCiudad() : "");
-                        String dest = (v.getAeropuertoDestino() != null ? v.getAeropuertoDestino().getCiudad() : "");
-                        descripcionVuelo = orig + " → " + dest + " (" + v.getFechaSalida() + ")";
-                    }
                     if (destinatario != null && !destinatario.isBlank()) {
                         emailService.sendReservaConfirmadaEmail(destinatario, nombreTitular, reserva.getCodigoReserva(), descripcionVuelo, reserva.getValor());
                     }
                 } catch (Exception e) {
                     log.error("Error al enviar email de confirmación de reserva {}: {}", reserva.getCodigoReserva(), e.getMessage());
+                }
+                if (destinatario != null && !destinatario.isBlank()) {
+                    eventPublisher.publishEvent(construirEventoRecibo(
+                            destinatario, nombreTitular, reserva, factura, descripcionVuelo, montoACobrar));
                 }
             }
             case "rejected" -> {
@@ -578,7 +578,7 @@ public class ReservaService {
     }
 
     /** La factura registra lo que se cobró en dinero (sin la parte que se pagó con millas). */
-    private void crearFactura(Reserva reserva, PagoRequest pago, String cuil, BigDecimal montoCobrado, boolean pagadoConMillas) {
+    private Factura crearFactura(Reserva reserva, PagoRequest pago, String cuil, BigDecimal montoCobrado, boolean pagadoConMillas) {
         Factura factura = Factura.builder()
                 .reserva(reserva)
                 .CUIL(cuil)
@@ -588,7 +588,60 @@ public class ReservaService {
                 .cuotas(pagadoConMillas ? 1 : pago.getInstallments())
                 .totalPagado(montoCobrado.doubleValue())
                 .build();
-        facturaRepository.save(factura);
+        Factura guardada = facturaRepository.save(factura);
+        return guardada != null ? guardada : factura;
+    }
+
+    private static String construirDescripcionVuelo(Reserva reserva) {
+        if (reserva.getPasajes() == null || reserva.getPasajes().isEmpty() || reserva.getPasajes().get(0).getVuelo() == null) {
+            return "";
+        }
+        Vuelo v = reserva.getPasajes().get(0).getVuelo();
+        String orig = v.getAeropuertoOrigen() != null ? v.getAeropuertoOrigen().getCiudad() : "";
+        String dest = v.getAeropuertoDestino() != null ? v.getAeropuertoDestino().getCiudad() : "";
+        return orig + " → " + dest + (v.getFechaSalida() != null ? " (" + v.getFechaSalida() + ")" : "");
+    }
+
+    private static ReciboPagoEvent construirEventoRecibo(
+            String destinatario,
+            String nombreTitular,
+            Reserva reserva,
+            Factura factura,
+            String descripcionVuelo,
+            BigDecimal montoCobrado) {
+        List<String> pasajeros = reserva.getPasajes() == null ? List.of() : reserva.getPasajes().stream()
+                .map(p -> {
+                    StringBuilder sb = new StringBuilder();
+                    if (p.getNombre() != null) sb.append(p.getNombre()).append(" ");
+                    if (p.getApellido() != null) sb.append(p.getApellido());
+                    if (p.getClasesVuelo() != null) sb.append(" (").append(p.getClasesVuelo().name()).append(")");
+                    if (p.getAsiento() != null && p.getAsiento().getCodigo() != null) {
+                        sb.append(" · Asiento ").append(p.getAsiento().getCodigo());
+                    }
+                    return sb.toString().trim();
+                })
+                .filter(s -> !s.isBlank())
+                .toList();
+
+        return new ReciboPagoEvent(
+                destinatario,
+                nombreTitular,
+                reserva.getCodigoReserva(),
+                factura.getId(),
+                factura.getFechaEmision(),
+                factura.getCUIL(),
+                factura.getSituacionFiscal(),
+                factura.getMetodoDePago(),
+                factura.getCuotas(),
+                reserva.getMercadoPagoId(),
+                descripcionVuelo,
+                pasajeros,
+                reserva.getValor(),
+                reserva.getPorcentajeDescuentoPersonal(),
+                reserva.getMontoDescuentoPersonal(),
+                reserva.getMillasCanjeadas(),
+                montoCobrado,
+                reserva.getMillasGanadas());
     }
 
     private static final Map<String, MetodosDePago> METODOS_DE_PAGO = Map.of(

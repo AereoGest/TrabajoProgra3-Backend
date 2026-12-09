@@ -154,9 +154,9 @@ public class SecurityConfig {
                                 "/api/asignacion/**"
                         ).hasRole("ADMIN")
 
-                        .requestMatchers(HttpMethod.GET, "/destinos", "/destinos/*/reviews").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/destinos", "/api/destinos/*/ver-reviews", "/api/reviews/todas").permitAll()
                         .requestMatchers("/mis-destinos-viajados").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/destinos/*/reviews").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/destinos/*/realizar-review").authenticated()
 
                         .anyRequest().authenticated()
                 )

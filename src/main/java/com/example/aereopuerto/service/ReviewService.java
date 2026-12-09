@@ -3,6 +3,7 @@ package com.example.aereopuerto.service;
 import com.example.aereopuerto.auth.entity.User;
 import com.example.aereopuerto.auth.repository.UserRepository;
 import com.example.aereopuerto.dto.DestinoDTO;
+import com.example.aereopuerto.dto.DestinoViajadoDTO;
 import com.example.aereopuerto.dto.ReviewDTO;
 import com.example.aereopuerto.model.Aeropuerto;
 import com.example.aereopuerto.model.Review;
@@ -20,7 +21,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -32,16 +36,24 @@ public class ReviewService {
     private final ImagenService imagenService;
 
     @Transactional(readOnly = true)
+    public List<ReviewDTO> listarTodas() {
+        return reviewRepository.findAllByOrderByFechaDesc()
+                .stream().map(this::toDTO).toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<DestinoDTO> todosLosDestinos() {
         return aeropuertoRepository.findAll().stream()
-                .map(a -> new DestinoDTO(a.getId(), a.getCiudad(), a.getPais()))
+                .map(a -> new DestinoDTO(a.getId(), a.getNombre(), a.getCiudad(), a.getPais()))
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<DestinoDTO> destinosViajados(String email) {
+    public List<DestinoViajadoDTO> destinosViajados(String email) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new EntityNotFoundException("Usuario no encontrado"));
+
+        Set<Integer> opinados = new HashSet<>(reviewRepository.destinosOpinados(user.getId()));
 
         return pasajeRepository.destinosViajados(
                         user.getPersona().getId(),
@@ -49,9 +61,12 @@ public class ReviewService {
                         LocalDate.now(),
                         LocalTime.now())
                 .stream()
-                .map(a -> new DestinoDTO(a.getId(), a.getCiudad(), a.getPais()))
+                .map(a -> new DestinoViajadoDTO(a.getId(), a.getNombre(), a.getCiudad(),
+                        a.getPais(), opinados.contains(a.getId())))
+                .sorted(Comparator.comparing(DestinoViajadoDTO::yaOpino))
                 .toList();
     }
+
 
     @Transactional(readOnly = true)
     public List<ReviewDTO> listar(Integer aeropuertoId) {
@@ -101,8 +116,10 @@ public class ReviewService {
 
     private ReviewDTO toDTO(Review r) {
         String autor = r.getUser().getPersona().getNombre();
-        return new ReviewDTO(r.getId(), autor, r.getPuntuacion(),
-                r.getComentario(), List.copyOf(r.getFotos()), r.getFecha());
+        Aeropuerto a = r.getDestino();
+        String destino = a.getCiudad() + ", " + a.getPais() + " (" + a.getNombre() + ")";
+        return new ReviewDTO(r.getId(), autor, r.getPuntuacion(), r.getComentario(),
+                List.copyOf(r.getFotos()), r.getFecha(), a.getId(), destino);
     }
 }
 

@@ -1,4 +1,4 @@
 package com.example.aereopuerto.dto;
 
-public record DestinoDTO (Integer id, String ciudad, String pais) {
+public record DestinoDTO (Integer id, String nombre, String ciudad, String pais) {
 }

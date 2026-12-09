@@ -62,6 +62,7 @@ public interface PasajeRepository extends JpaRepository<Pasaje, Integer> {
                                       @Param("estado") EstadoReserva estado,
                                       @Param("hoy") LocalDate hoy,
                                       @Param("ahora") LocalTime ahora);
+    @Query("""
             SELECT COALESCE(SUM(e.peso), 0.0) FROM Pasaje p
             JOIN p.equipajes e
             WHERE p.vuelo.id = :vueloId

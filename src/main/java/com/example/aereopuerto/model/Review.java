@@ -39,4 +39,7 @@ public class Review {
 
     @Column(nullable = false)
     private LocalDateTime fecha = LocalDateTime.now();
+
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean moderada = false;
 }

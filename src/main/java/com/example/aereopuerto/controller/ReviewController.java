@@ -2,10 +2,12 @@ package com.example.aereopuerto.controller;
 
 import com.example.aereopuerto.dto.DestinoDTO;
 import com.example.aereopuerto.dto.DestinoViajadoDTO;
+import com.example.aereopuerto.dto.ModeracionRequest;
 import com.example.aereopuerto.dto.ReviewDTO;
 import com.example.aereopuerto.service.ReviewService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -47,6 +49,19 @@ public class ReviewController {
                            @RequestParam(required = false) List<MultipartFile> fotos,
                            Authentication auth) {
         return reviewService.crear(id, auth.getName(), puntuacion, comentario, fotos);
+    }
+
+    @PutMapping("/{id}/moderar")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ReviewDTO moderar(@PathVariable Long id, @RequestBody ModeracionRequest req) {
+        return reviewService.moderar(id, req);
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+        reviewService.eliminar(id);
+        return ResponseEntity.noContent().build();
     }
 
 }

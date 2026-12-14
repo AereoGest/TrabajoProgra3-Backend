@@ -509,7 +509,7 @@ class ReservaServiceTest {
     }
 
     @Test
-    @DisplayName("pagarReserva con pago aprobado confirma la reserva, crea factura y limpia carrito")
+    @DisplayName("pagarReserva con pago aprobado confirma la reserva, crea factura y quita del carrito solo el vuelo pagado")
     void pagarReserva_PagoAprobado_ConfirmaReservaYCreaFactura() {
         User usuario = User.builder().id(1).persona(cliente).build();
 
@@ -520,7 +520,7 @@ class ReservaServiceTest {
                 .estadoReserva(EstadoReserva.PROCESANDO)
                 .valor(new BigDecimal("125000.00"))
                 .cantidadPasajes(1)
-                .pasajes(new ArrayList<>())
+                .pasajes(new ArrayList<>(java.util.List.of(Pasaje.builder().id(9).vuelo(vuelo).build())))
                 .build();
 
         PagoRequest pago = new PagoRequest();
@@ -537,9 +537,7 @@ class ReservaServiceTest {
         when(mercadoPagoService.procesarPago(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(java.util.Map.of("status", "approved", "status_detail", "accredited", "id", 999888777L));
 
-        CarritoDTO carritoDTO = new CarritoDTO();
-        carritoDTO.setId(10);
-        when(carritoService.getCarritoByPersonaId(10)).thenReturn(carritoDTO);
+
 
         PagoResponse response = reservaService.pagarReserva(70, pago, usuario);
 
@@ -549,7 +547,7 @@ class ReservaServiceTest {
         assertThat(reserva.getMercadoPagoId()).isEqualTo(999888777L);
         verify(reservaRepository).save(reserva);
         verify(facturaRepository).save(any(Factura.class));
-        verify(carritoService).clearCarrito(10, 10);
+        verify(carritoService).removeItemsDeVuelo(10, vuelo.getId());
         verify(emailService).sendReservaConfirmadaEmail(anyString(), anyString(), eq("AC-PAGO-001"), anyString(), any(BigDecimal.class));
 
         ArgumentCaptor<ReciboPagoEvent> reciboCaptor = ArgumentCaptor.forClass(ReciboPagoEvent.class);

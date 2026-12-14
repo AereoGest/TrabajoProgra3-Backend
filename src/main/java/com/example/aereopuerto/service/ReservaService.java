@@ -296,7 +296,11 @@ public class ReservaService {
                 Factura factura = crearFactura(reserva, pago, cuil, montoACobrar, pagaTodoConMillas);
                 try {
                     Integer personaId = reserva.getPersona().getId();
-                    carritoService.clearCarrito(personaId, carritoService.getCarritoByPersonaId(personaId).getId());
+                    // Solo se quita el vuelo pagado: si había más vuelos en el carrito, siguen ahí para reservarse aparte.
+                    if (reserva.getPasajes() != null && !reserva.getPasajes().isEmpty()
+                            && reserva.getPasajes().get(0).getVuelo() != null) {
+                        carritoService.removeItemsDeVuelo(personaId, reserva.getPasajes().get(0).getVuelo().getId());
+                    }
                 } catch (Exception e) {
                     log.warn("No se pudo vaciar el carrito para el usuario {}: {}", reserva.getPersona().getId(), e.getMessage());
                 }

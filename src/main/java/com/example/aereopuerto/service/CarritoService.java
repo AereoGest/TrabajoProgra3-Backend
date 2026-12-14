@@ -127,6 +127,13 @@ public class CarritoService {
         carrito.getItems().clear();
         carritoRepository.save(carrito);
     }
+    /** Quita del carrito solo los items del vuelo indicado (los demás vuelos quedan para reservarlos aparte). */
+    public void removeItemsDeVuelo(Integer personaId, Integer vueloId) {
+        carritoRepository.findByPersonaId(personaId).ifPresent(carrito -> {
+            carrito.getItems().removeIf(i -> i.getVuelo() != null && i.getVuelo().getId().equals(vueloId));
+            carritoRepository.save(carrito);
+        });
+    }
 
     private Carrito createOrFindCarrito (Integer personaId){
         return carritoRepository.findByPersonaId(personaId).orElseGet(() -> {

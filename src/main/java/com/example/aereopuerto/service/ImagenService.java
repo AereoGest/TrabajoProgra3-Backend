@@ -7,10 +7,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ImagenService {
@@ -31,5 +33,24 @@ public class ImagenService {
         } catch (IOException e) {
             throw new RuntimeException("Error al subir la imagen", e);
         }
+    }
+
+    public void eliminar(String url) {
+        try {
+            String publicId = extraerPublicId(url);
+            if (publicId != null) {
+                cloudinary.uploader().destroy(publicId, ObjectUtils.emptyMap());
+            }
+        } catch (Exception e) {
+            log.warn("No se pudo borrar la imagen de Cloudinary: {}", e.getMessage());
+        }
+    }
+
+    private String extraerPublicId(String url) {
+        int i = url.indexOf("/upload/");
+        if (i < 0) return null;
+        String resto = url.substring(i + "/upload/".length()).replaceFirst("^v\\d+/", "");
+        int punto = resto.lastIndexOf('.');
+        return punto > 0 ? resto.substring(0, punto) : resto;
     }
 }

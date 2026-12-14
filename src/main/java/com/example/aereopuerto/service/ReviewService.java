@@ -4,6 +4,7 @@ import com.example.aereopuerto.auth.entity.User;
 import com.example.aereopuerto.auth.repository.UserRepository;
 import com.example.aereopuerto.dto.DestinoDTO;
 import com.example.aereopuerto.dto.DestinoViajadoDTO;
+import com.example.aereopuerto.dto.ModeracionRequest;
 import com.example.aereopuerto.dto.ReviewDTO;
 import com.example.aereopuerto.model.Aeropuerto;
 import com.example.aereopuerto.model.Review;
@@ -34,6 +35,7 @@ public class ReviewService {
     private final AeropuertoRepository aeropuertoRepository;
     private final PasajeRepository pasajeRepository;
     private final ImagenService imagenService;
+    private final ReviewNotificacionService notificacionService;
 
     @Transactional(readOnly = true)
     public List<ReviewDTO> listarTodas() {
@@ -114,12 +116,59 @@ public class ReviewService {
         return toDTO(reviewRepository.save(r));
     }
 
+    @Transactional
+    public ReviewDTO moderar(Long id, ModeracionRequest req) {
+        Review r = reviewRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Review no encontrada"));
+
+        boolean quitaComentario = req.eliminarComentario()
+                && r.getComentario() != null && !r.getComentario().isBlank();
+        List<String> aQuitar = req.fotosAEliminar() == null ? List.of()
+                : req.fotosAEliminar().stream().distinct().filter(r.getFotos()::contains).toList();
+
+        if (!quitaComentario && aQuitar.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No hay cambios para aplicar");
+        }
+
+        if (quitaComentario) r.setComentario(null);
+        r.getFotos().removeAll(aQuitar);
+        r.setModerada(true);
+        Review guardada = reviewRepository.save(r);
+
+        aQuitar.forEach(imagenService::eliminar);
+        notificacionService.avisarModeracion(
+                guardada.getUser().getEmail(),
+                guardada.getUser().getPersona().getNombre(),
+                etiquetaDestino(guardada.getDestino()),
+                quitaComentario, aQuitar.size());
+
+        return toDTO(guardada);
+    }
+
+    @Transactional
+    public void eliminar(Long id) {
+        Review r = reviewRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Review no encontrada"));
+
+        String email = r.getUser().getEmail();
+        String nombre = r.getUser().getPersona().getNombre();
+        String destino = etiquetaDestino(r.getDestino());
+        List<String> fotos = List.copyOf(r.getFotos());
+
+        reviewRepository.delete(r);
+        fotos.forEach(imagenService::eliminar);
+        notificacionService.avisarEliminacion(email, nombre, destino);
+    }
+
+    private String etiquetaDestino(Aeropuerto a) {
+        return a.getCiudad() + ", " + a.getPais() + " (" + a.getNombre() + ")";
+    }
+
     private ReviewDTO toDTO(Review r) {
         String autor = r.getUser().getPersona().getNombre();
         Aeropuerto a = r.getDestino();
-        String destino = a.getCiudad() + ", " + a.getPais() + " (" + a.getNombre() + ")";
         return new ReviewDTO(r.getId(), autor, r.getPuntuacion(), r.getComentario(),
-                List.copyOf(r.getFotos()), r.getFecha(), a.getId(), destino);
+                List.copyOf(r.getFotos()), r.getFecha(), a.getId(), etiquetaDestino(a), r.isModerada());
     }
 }
 

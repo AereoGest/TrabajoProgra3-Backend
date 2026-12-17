@@ -48,11 +48,25 @@ public class AeropuertoService {
         validarDatos(dto);
         validarCodigoIataUnico(dto.getCodigoIata(), null);
 
+        String iata = dto.getCodigoIata().trim().toUpperCase();
+        String ciudad = dto.getCiudad().trim();
+        Double latitud = dto.getLatitud();
+        Double longitud = dto.getLongitud();
+        if (latitud == null && longitud == null) {
+            var coords = CatalogoCoordenadasAeropuertos.buscarPorIataOCiudad(iata, ciudad);
+            if (coords.isPresent()) {
+                latitud = coords.get().latitud();
+                longitud = coords.get().longitud();
+            }
+        }
+
         Aeropuerto aeropuerto = Aeropuerto.builder()
                 .nombre(dto.getNombre().trim())
-                .codigoIata(dto.getCodigoIata().trim().toUpperCase())
-                .ciudad(dto.getCiudad().trim())
+                .codigoIata(iata)
+                .ciudad(ciudad)
                 .pais(dto.getPais().trim())
+                .latitud(latitud)
+                .longitud(longitud)
                 .build();
 
         return aeropuertoRepository.save(aeropuerto);
@@ -67,10 +81,23 @@ public class AeropuertoService {
         validarDatos(dto);
         validarCodigoIataUnico(dto.getCodigoIata(), id);
 
+        String iata = dto.getCodigoIata().trim().toUpperCase();
+        String ciudad = dto.getCiudad().trim();
+
         a.setNombre(dto.getNombre().trim());
-        a.setCodigoIata(dto.getCodigoIata().trim().toUpperCase());
-        a.setCiudad(dto.getCiudad().trim());
+        a.setCodigoIata(iata);
+        a.setCiudad(ciudad);
         a.setPais(dto.getPais().trim());
+
+        if (dto.getLatitud() != null && dto.getLongitud() != null) {
+            a.setLatitud(dto.getLatitud());
+            a.setLongitud(dto.getLongitud());
+        } else if (a.getLatitud() == null || a.getLongitud() == null) {
+            CatalogoCoordenadasAeropuertos.buscarPorIataOCiudad(iata, ciudad).ifPresent(coords -> {
+                a.setLatitud(coords.latitud());
+                a.setLongitud(coords.longitud());
+            });
+        }
 
         return aeropuertoRepository.save(a);
     }
@@ -94,6 +121,21 @@ public class AeropuertoService {
         String pais = dto.getPais() != null ? dto.getPais().trim() : "";
         if (pais.isEmpty() || !SOLO_LETRAS.matcher(pais).matches()) {
             throw new IllegalArgumentException("El país solo puede contener letras y espacios.");
+        }
+        validarCoordenadas(dto.getLatitud(), dto.getLongitud());
+    }
+
+    private void validarCoordenadas(Double latitud, Double longitud) {
+        if ((latitud == null) != (longitud == null)) {
+            throw new IllegalArgumentException("Debés indicar tanto la latitud como la longitud.");
+        }
+        if (latitud != null) {
+            if (latitud.isNaN() || latitud.isInfinite() || latitud < -90.0 || latitud > 90.0) {
+                throw new IllegalArgumentException("La latitud debe estar entre -90 y 90.");
+            }
+            if (longitud.isNaN() || longitud.isInfinite() || longitud < -180.0 || longitud > 180.0) {
+                throw new IllegalArgumentException("La longitud debe estar entre -180 y 180.");
+            }
         }
     }
 

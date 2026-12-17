@@ -1,6 +1,7 @@
 package com.example.aereopuerto.controller;
 
 import com.example.aereopuerto.dto.CapacidadCargaDTO;
+import com.example.aereopuerto.dto.EstimacionDuracionVueloDTO;
 import com.example.aereopuerto.dto.ImpactoCancelacionDTO;
 import com.example.aereopuerto.dto.ValidacionVueloDTO;
 import com.example.aereopuerto.dto.VueloDTO;
@@ -8,6 +9,7 @@ import com.example.aereopuerto.model.Vuelo;
 import com.example.aereopuerto.model.enums.estadoVuelo;
 import com.example.aereopuerto.service.CancelacionVueloService;
 import com.example.aereopuerto.service.CapacidadCargaService;
+import com.example.aereopuerto.service.EstimacionDuracionVueloService;
 import com.example.aereopuerto.service.VueloService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,7 +25,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 
@@ -37,6 +41,30 @@ public class VueloController {
         private final VueloService vueloService;
         private final CancelacionVueloService cancelacionVueloService;
         private final CapacidadCargaService capacidadCargaService;
+        private final EstimacionDuracionVueloService estimacionDuracionVueloService;
+
+        @PreAuthorize("hasRole('ADMIN')")
+        @Operation(summary = "Estimar duración y llegada de un vuelo", description = "Calcula la distancia aérea (fórmula de Haversine) y la duración promedio comercial entre dos aeropuertos, devolviendo fecha y hora estimada de llegada si se envía la salida.")
+        @ApiResponses(value = {
+                        @ApiResponse(responseCode = "200", description = "Estimación calculada exitosamente"),
+                        @ApiResponse(responseCode = "400", description = "Parámetros inválidos"),
+                        @ApiResponse(responseCode = "404", description = "Aeropuerto no encontrado")
+        })
+        @GetMapping("/estimar-duracion")
+        public ResponseEntity<EstimacionDuracionVueloDTO> estimarDuracion(
+                        @RequestParam Integer origenId,
+                        @RequestParam Integer destinoId,
+                        @RequestParam(required = false, defaultValue = "false") Boolean escala,
+                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaSalida,
+                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime horaSalida) {
+                return ResponseEntity.ok(
+                                estimacionDuracionVueloService.estimar(
+                                                origenId,
+                                                destinoId,
+                                                Boolean.TRUE.equals(escala),
+                                                fechaSalida,
+                                                horaSalida));
+        }
 
         @Operation(summary = "Obtener un vuelo por su ID", description = "Devuelve los detalles de un vuelo. Utiliza caché Redis para respuestas ultra rapidas.")
         @ApiResponses(value = {

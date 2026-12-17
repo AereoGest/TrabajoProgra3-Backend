@@ -43,6 +43,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register", "/api/auth/verify-2fa", "/api/auth/logout", "/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/resend-verification").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/verify").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/vuelos/estimar-duracion").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/vuelos/disponibles", "/api/vuelos/disponibles/filtrar", "/api/vuelos/{id}", "/api/vuelos/{id}/capacidad-carga").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/asientos/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/config/**").permitAll()

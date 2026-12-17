@@ -50,6 +50,23 @@ class AeropuertoServiceTest {
         assertNotNull(creado);
         assertEquals("Aeroparque Jorge Newbery", creado.getNombre());
         assertEquals("AEP", creado.getCodigoIata());
+        assertNotNull(creado.getLatitud());
+        assertNotNull(creado.getLongitud());
+    }
+
+    @Test
+    @DisplayName("crearAeropuerto valida que las coordenadas sean pares completos y dentro de rango")
+    void crearAeropuerto_coordenadasInvalidas_lanzaExcepcion() {
+        AeropuertoDTO soloLat = dtoValido();
+        soloLat.setLatitud(-34.6);
+        assertThrows(IllegalArgumentException.class, () -> aeropuertoService.crearAeropuerto(soloLat));
+
+        AeropuertoDTO fueraDeRango = dtoValido();
+        fueraDeRango.setLatitud(95.0);
+        fueraDeRango.setLongitud(-58.0);
+        assertThrows(IllegalArgumentException.class, () -> aeropuertoService.crearAeropuerto(fueraDeRango));
+
+        verify(aeropuertoRepository, never()).save(any());
     }
 
     @Test

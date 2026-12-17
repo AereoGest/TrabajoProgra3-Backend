@@ -48,6 +48,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/config/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/descuentos/vigentes", "/api/descuentos/vuelo/{vueloId}").permitAll()
                         .requestMatchers("/api/descuentos", "/api/descuentos/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/soporte/faqs").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/soporte/ia/chat").permitAll()
+                        .requestMatchers("/api/soporte/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/soporte/staff/**").hasAnyRole("EMPLEADO", "ADMIN")
+                        .requestMatchers("/api/soporte/conversaciones", "/api/soporte/conversaciones/**").hasAnyRole("USUARIO", "EMPLEADO", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/mercadopago/public-key").permitAll()
 
                         .requestMatchers("/api/auth/completarPerfil", "/api/auth/toggle-2fa", "/api/auth/2fa/**").hasAnyAuthority("ROLE_INCOMPLETO", "ROLE_USUARIO", "ROLE_EMPLEADO", "ROLE_ADMIN")

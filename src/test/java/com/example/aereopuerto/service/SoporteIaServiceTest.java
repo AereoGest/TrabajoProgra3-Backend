@@ -86,13 +86,40 @@ class SoporteIaServiceTest {
                 builder.build(),
                 "sk-or-v1-test-key",
                 "https://openrouter.ai/api/v1/chat/completions",
-                "openai/gpt-4o-mini",
+                "openrouter/free",
                 "https://aerogest.app",
-                "AeroGest");
+                "AeroGest",
+                true);
 
         SoporteIaChatResponse resp = service.responder(new SoporteIaChatRequest("¿Hay vuelos a Bariloche?", List.of()));
 
         assertEquals("OPENROUTER", resp.getProveedor());
+        assertTrue(resp.getRespuesta().contains("Bariloche"));
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Con onlyFree=true bloquea modelos pagos y usa el asistente local sin llamar a OpenRouter")
+    void responder_conOnlyFreeYModeloPago_bloqueaLlamadaYUsaLocal() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+
+        when(contextoService.recopilarDatosPublicos()).thenReturn(datosPublicos);
+        when(contextoService.construirPromptSistema(datosPublicos)).thenReturn("SYSTEM");
+
+        SoporteIaService service = new SoporteIaService(
+                contextoService,
+                builder.build(),
+                "sk-or-v1-test-key",
+                "https://openrouter.ai/api/v1/chat/completions",
+                "openai/gpt-4o-mini",
+                "https://aerogest.app",
+                "AeroGest",
+                true);
+
+        SoporteIaChatResponse resp = service.responder(new SoporteIaChatRequest("¿Hay vuelos a Bariloche?", List.of()));
+
+        assertEquals("ASISTENTE_LOCAL", resp.getProveedor());
         assertTrue(resp.getRespuesta().contains("Bariloche"));
         server.verify();
     }
@@ -108,9 +135,10 @@ class SoporteIaServiceTest {
                 RestClient.builder().build(),
                 "",
                 "https://openrouter.ai/api/v1/chat/completions",
-                "openai/gpt-4o-mini",
+                "openrouter/free",
                 "",
-                "AeroGest");
+                "AeroGest",
+                true);
 
         SoporteIaChatResponse respVuelos = service.responder(new SoporteIaChatRequest("Quiero vuelos a Bariloche", null));
         assertEquals("ASISTENTE_LOCAL", respVuelos.getProveedor());

@@ -43,17 +43,19 @@ public class SoporteIaService {
     private final String openRouterModel;
     private final String openRouterSiteUrl;
     private final String openRouterAppName;
+    private final boolean onlyFree;
 
     @Autowired
     public SoporteIaService(
             SoporteIaContextoService contextoService,
             @Value("${openrouter.api.key:}") String openRouterApiKey,
             @Value("${openrouter.api.url:https://openrouter.ai/api/v1/chat/completions}") String openRouterUrl,
-            @Value("${openrouter.api.model:openai/gpt-4o-mini}") String openRouterModel,
+            @Value("${openrouter.api.model:openrouter/free}") String openRouterModel,
             @Value("${openrouter.site-url:}") String openRouterSiteUrl,
-            @Value("${openrouter.app-name:AeroGest}") String openRouterAppName) {
+            @Value("${openrouter.app-name:AeroGest}") String openRouterAppName,
+            @Value("${openrouter.only-free:true}") boolean onlyFree) {
         this(contextoService, RestClient.builder().build(),
-                openRouterApiKey, openRouterUrl, openRouterModel, openRouterSiteUrl, openRouterAppName);
+                openRouterApiKey, openRouterUrl, openRouterModel, openRouterSiteUrl, openRouterAppName, onlyFree);
     }
 
     SoporteIaService(
@@ -63,14 +65,22 @@ public class SoporteIaService {
             String openRouterUrl,
             String openRouterModel,
             String openRouterSiteUrl,
-            String openRouterAppName) {
+            String openRouterAppName,
+            boolean onlyFree) {
         this.contextoService = contextoService;
         this.restClient = restClient;
         this.openRouterApiKey = openRouterApiKey != null ? openRouterApiKey.trim() : "";
         this.openRouterUrl = openRouterUrl;
-        this.openRouterModel = openRouterModel;
+        this.openRouterModel = openRouterModel != null ? openRouterModel.trim() : "";
         this.openRouterSiteUrl = openRouterSiteUrl != null ? openRouterSiteUrl.trim() : "";
         this.openRouterAppName = openRouterAppName != null ? openRouterAppName.trim() : "";
+        this.onlyFree = onlyFree;
+    }
+
+    static boolean esModeloGratuito(String model) {
+        if (model == null) return false;
+        String m = model.trim().toLowerCase(Locale.ROOT);
+        return m.equals("openrouter/free") || m.endsWith(":free");
     }
 
     public SoporteIaChatResponse responder(SoporteIaChatRequest request) {
@@ -86,18 +96,22 @@ public class SoporteIaService {
         String promptSistema = contextoService.construirPromptSistema(datos);
 
         if (!openRouterApiKey.isBlank()) {
-            try {
-                String respuestaOpenRouter = consultarOpenRouter(promptSistema, request.getHistorial(), pregunta);
-                if (respuestaOpenRouter != null && !respuestaOpenRouter.isBlank()) {
-                    return SoporteIaChatResponse.builder()
-                            .respuesta(respuestaOpenRouter.trim())
-                            .proveedor("OPENROUTER")
-                            .sugerirSoporteHumano(requiereHumano(pregunta))
-                            .sugerencias(sugerenciasPublicas(datos))
-                            .build();
+            if (onlyFree && !esModeloGratuito(openRouterModel)) {
+                log.warn("Modelo '{}' bloqueado porque openrouter.only-free=true (solo se permiten 'openrouter/free' o modelos ':free'). Usando asistente local.", openRouterModel);
+            } else {
+                try {
+                    String respuestaOpenRouter = consultarOpenRouter(promptSistema, request.getHistorial(), pregunta);
+                    if (respuestaOpenRouter != null && !respuestaOpenRouter.isBlank()) {
+                        return SoporteIaChatResponse.builder()
+                                .respuesta(respuestaOpenRouter.trim())
+                                .proveedor("OPENROUTER")
+                                .sugerirSoporteHumano(requiereHumano(pregunta))
+                                .sugerencias(sugerenciasPublicas(datos))
+                                .build();
+                    }
+                } catch (Exception e) {
+                    log.warn("No se pudo obtener respuesta de OpenRouter ({}). Usando asistente local.", e.getMessage());
                 }
-            } catch (Exception e) {
-                log.warn("No se pudo obtener respuesta de OpenRouter ({}). Usando asistente local.", e.getMessage());
             }
         }
 

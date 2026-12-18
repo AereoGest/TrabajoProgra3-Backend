@@ -6,8 +6,8 @@ import com.example.aereopuerto.model.*;
 import com.example.aereopuerto.model.enums.EstadoReserva;
 import com.example.aereopuerto.model.enums.Identificador;
 import com.example.aereopuerto.repository.*;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
@@ -15,6 +15,7 @@ import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -41,21 +42,34 @@ public class PasajeService {
     @Value("${tarifas.servicio:0.05}")
     private BigDecimal tasaServicio;
 
+    @Transactional(readOnly = true)
     @Cacheable(value = "pasajes", key = "#id")
     public Pasaje obtenerPasajePorId(Integer id) {
-        return pasajeRepository.findById(id)
+        Pasaje pasaje = pasajeRepository.findById(id)
                 .orElseThrow(() -> new PasajeInvalidoException("Pasaje no encontrado. ID: " + id));
+        Hibernate.initialize(pasaje.getEquipajes());
+        return pasaje;
     }
 
+    @Transactional(readOnly = true)
     @Cacheable(value = "pasajes", key = "'todos'")
     public List<Pasaje> obtenerTodasLosPasajes() {
-        return pasajeRepository.findAll();
+        List<Pasaje> pasajes = pasajeRepository.findAll();
+        for (Pasaje p : pasajes) {
+            if (p != null) Hibernate.initialize(p.getEquipajes());
+        }
+        return pasajes;
     }
 
+    @Transactional(readOnly = true)
     public List<Pasaje> obtenerPasajesPorReserva(Integer reservaId) {
         reservaRepository.findById(reservaId)
                 .orElseThrow(() -> new ReservaInvalidaException("Reserva no encontrada. ID: " + reservaId));
-        return pasajeRepository.findByReservaId(reservaId);
+        List<Pasaje> pasajes = pasajeRepository.findByReservaId(reservaId);
+        for (Pasaje p : pasajes) {
+            if (p != null) Hibernate.initialize(p.getEquipajes());
+        }
+        return pasajes;
     }
 
     @CachePut(value = "pasajes", key = "#result.id")

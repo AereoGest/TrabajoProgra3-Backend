@@ -6,6 +6,7 @@ import com.example.aereopuerto.model.enums.Identificador;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 
 import javax.print.attribute.standard.MediaSize;
 import java.io.Serializable;
@@ -39,6 +40,7 @@ public class Pasaje implements Serializable {
     private Vuelo vuelo;
 
     @ManyToMany
+    @BatchSize(size = 50)
     @JoinTable(
             name = "pasaje_equipaje",
             joinColumns = @JoinColumn(name = "pasaje_id"),

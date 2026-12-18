@@ -25,9 +25,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Asistente conversacional automático de AeroGest respaldado por la API de OpenAI
- * (Chat Completions) con contexto público en tiempo real de la aerolínea y un motor
- * local de respaldo cuando no hay API key configurada o el proveedor externo no responde.
+ * Asistente conversacional automático de AeroGest respaldado por la API de OpenRouter
+ * (compatible con Chat Completions) con contexto público en tiempo real de la aerolínea
+ * y un motor local de respaldo cuando no hay API key configurada o el proveedor externo no responde.
  */
 @Service
 public class SoporteIaService {
@@ -38,30 +38,39 @@ public class SoporteIaService {
 
     private final SoporteIaContextoService contextoService;
     private final RestClient restClient;
-    private final String openAiApiKey;
-    private final String openAiUrl;
-    private final String openAiModel;
+    private final String openRouterApiKey;
+    private final String openRouterUrl;
+    private final String openRouterModel;
+    private final String openRouterSiteUrl;
+    private final String openRouterAppName;
 
     @Autowired
     public SoporteIaService(
             SoporteIaContextoService contextoService,
-            @Value("${openai.api.key:}") String openAiApiKey,
-            @Value("${openai.api.url:https://api.openai.com/v1/chat/completions}") String openAiUrl,
-            @Value("${openai.api.model:gpt-4o-mini}") String openAiModel) {
-        this(contextoService, RestClient.builder().build(), openAiApiKey, openAiUrl, openAiModel);
+            @Value("${openrouter.api.key:}") String openRouterApiKey,
+            @Value("${openrouter.api.url:https://openrouter.ai/api/v1/chat/completions}") String openRouterUrl,
+            @Value("${openrouter.api.model:openai/gpt-4o-mini}") String openRouterModel,
+            @Value("${openrouter.site-url:}") String openRouterSiteUrl,
+            @Value("${openrouter.app-name:AeroGest}") String openRouterAppName) {
+        this(contextoService, RestClient.builder().build(),
+                openRouterApiKey, openRouterUrl, openRouterModel, openRouterSiteUrl, openRouterAppName);
     }
 
     SoporteIaService(
             SoporteIaContextoService contextoService,
             RestClient restClient,
-            String openAiApiKey,
-            String openAiUrl,
-            String openAiModel) {
+            String openRouterApiKey,
+            String openRouterUrl,
+            String openRouterModel,
+            String openRouterSiteUrl,
+            String openRouterAppName) {
         this.contextoService = contextoService;
         this.restClient = restClient;
-        this.openAiApiKey = openAiApiKey != null ? openAiApiKey.trim() : "";
-        this.openAiUrl = openAiUrl;
-        this.openAiModel = openAiModel;
+        this.openRouterApiKey = openRouterApiKey != null ? openRouterApiKey.trim() : "";
+        this.openRouterUrl = openRouterUrl;
+        this.openRouterModel = openRouterModel;
+        this.openRouterSiteUrl = openRouterSiteUrl != null ? openRouterSiteUrl.trim() : "";
+        this.openRouterAppName = openRouterAppName != null ? openRouterAppName.trim() : "";
     }
 
     public SoporteIaChatResponse responder(SoporteIaChatRequest request) {
@@ -76,19 +85,19 @@ public class SoporteIaService {
         SoporteIaContextoService.DatosPublicosAerolinea datos = contextoService.recopilarDatosPublicos();
         String promptSistema = contextoService.construirPromptSistema(datos);
 
-        if (!openAiApiKey.isBlank()) {
+        if (!openRouterApiKey.isBlank()) {
             try {
-                String respuestaOpenAi = consultarOpenAi(promptSistema, request.getHistorial(), pregunta);
-                if (respuestaOpenAi != null && !respuestaOpenAi.isBlank()) {
+                String respuestaOpenRouter = consultarOpenRouter(promptSistema, request.getHistorial(), pregunta);
+                if (respuestaOpenRouter != null && !respuestaOpenRouter.isBlank()) {
                     return SoporteIaChatResponse.builder()
-                            .respuesta(respuestaOpenAi.trim())
-                            .proveedor("OPENAI")
+                            .respuesta(respuestaOpenRouter.trim())
+                            .proveedor("OPENROUTER")
                             .sugerirSoporteHumano(requiereHumano(pregunta))
                             .sugerencias(sugerenciasPublicas(datos))
                             .build();
                 }
             } catch (Exception e) {
-                log.warn("No se pudo obtener respuesta de OpenAI ({}). Usando asistente local.", e.getMessage());
+                log.warn("No se pudo obtener respuesta de OpenRouter ({}). Usando asistente local.", e.getMessage());
             }
         }
 
@@ -96,7 +105,7 @@ public class SoporteIaService {
     }
 
     @SuppressWarnings("unchecked")
-    private String consultarOpenAi(
+    private String consultarOpenRouter(
             String promptSistema,
             List<SoporteIaChatRequest.TurnoHistorial> historial,
             String pregunta) {
@@ -120,15 +129,24 @@ public class SoporteIaService {
         messages.add(Map.of("role", "user", "content", pregunta));
 
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", openAiModel);
+        body.put("model", openRouterModel);
         body.put("temperature", 0.3);
         body.put("max_tokens", 500);
         body.put("messages", messages);
 
-        Map<String, Object> response = restClient.post()
-                .uri(openAiUrl)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + openAiApiKey)
-                .contentType(MediaType.APPLICATION_JSON)
+        RestClient.RequestBodySpec spec = restClient.post()
+                .uri(openRouterUrl)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + openRouterApiKey)
+                .contentType(MediaType.APPLICATION_JSON);
+
+        if (!openRouterSiteUrl.isBlank()) {
+            spec = spec.header("HTTP-Referer", openRouterSiteUrl);
+        }
+        if (!openRouterAppName.isBlank()) {
+            spec = spec.header("X-Title", openRouterAppName);
+        }
+
+        Map<String, Object> response = spec
                 .body(body)
                 .retrieve()
                 .body(Map.class);
@@ -141,10 +159,22 @@ public class SoporteIaService {
         Object messageObj = choiceMap.get("message");
         if (!(messageObj instanceof Map<?, ?> msgMap)) return null;
         Object content = msgMap.get("content");
+        if (content instanceof String text) {
+            return text;
+        }
+        if (content instanceof List<?> parts) {
+            StringBuilder sb = new StringBuilder();
+            for (Object part : parts) {
+                if (part instanceof Map<?, ?> partMap && partMap.get("text") != null) {
+                    sb.append(partMap.get("text"));
+                }
+            }
+            return sb.toString();
+        }
         return content != null ? content.toString() : null;
     }
 
-    /** Respaldo inteligente basado en los datos públicos reales de la BDD cuando OpenAI no está configurado. */
+    /** Respaldo inteligente basado en los datos públicos reales de la BDD cuando OpenRouter no está configurado. */
     SoporteIaChatResponse responderLocal(String pregunta, SoporteIaContextoService.DatosPublicosAerolinea datos) {
         String norm = normalizar(pregunta);
 

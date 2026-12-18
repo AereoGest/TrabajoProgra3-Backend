@@ -65,13 +65,15 @@ class SoporteIaServiceTest {
     }
 
     @Test
-    @DisplayName("Llama a la API de OpenAI con el token y contexto público cuando hay API key configurada")
-    void responder_conOpenAiConfigurado_devuelveRespuestaOpenAi() {
+    @DisplayName("Llama a la API de OpenRouter con el token, headers y contexto público cuando hay API key configurada")
+    void responder_conOpenRouterConfigurado_devuelveRespuestaOpenRouter() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
-        server.expect(requestTo("https://api.openai.com/v1/chat/completions"))
-                .andExpect(header("Authorization", "Bearer sk-test-key"))
+        server.expect(requestTo("https://openrouter.ai/api/v1/chat/completions"))
+                .andExpect(header("Authorization", "Bearer sk-or-v1-test-key"))
+                .andExpect(header("HTTP-Referer", "https://aerogest.app"))
+                .andExpect(header("X-Title", "AeroGest"))
                 .andRespond(withSuccess(
                         "{\"choices\":[{\"message\":{\"content\":\"Tenés un vuelo a Bariloche con 20% OFF.\"}}]}",
                         MediaType.APPLICATION_JSON));
@@ -80,23 +82,35 @@ class SoporteIaServiceTest {
         when(contextoService.construirPromptSistema(datosPublicos)).thenReturn("SYSTEM PROMPT SEGURO");
 
         SoporteIaService service = new SoporteIaService(
-                contextoService, builder.build(), "sk-test-key", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini");
+                contextoService,
+                builder.build(),
+                "sk-or-v1-test-key",
+                "https://openrouter.ai/api/v1/chat/completions",
+                "openai/gpt-4o-mini",
+                "https://aerogest.app",
+                "AeroGest");
 
         SoporteIaChatResponse resp = service.responder(new SoporteIaChatRequest("¿Hay vuelos a Bariloche?", List.of()));
 
-        assertEquals("OPENAI", resp.getProveedor());
+        assertEquals("OPENROUTER", resp.getProveedor());
         assertTrue(resp.getRespuesta().contains("Bariloche"));
         server.verify();
     }
 
     @Test
-    @DisplayName("Sin API key de OpenAI usa el asistente local con vuelos, promos, FAQs y bloquea consultas privadas")
+    @DisplayName("Sin API key de OpenRouter usa el asistente local con vuelos, promos, FAQs y bloquea consultas privadas")
     void responder_sinApiKey_usaAsistenteLocalYRespetaLimites() {
         when(contextoService.recopilarDatosPublicos()).thenReturn(datosPublicos);
         when(contextoService.construirPromptSistema(datosPublicos)).thenReturn("SYSTEM");
 
         SoporteIaService service = new SoporteIaService(
-                contextoService, RestClient.builder().build(), "", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini");
+                contextoService,
+                RestClient.builder().build(),
+                "",
+                "https://openrouter.ai/api/v1/chat/completions",
+                "openai/gpt-4o-mini",
+                "",
+                "AeroGest");
 
         SoporteIaChatResponse respVuelos = service.responder(new SoporteIaChatRequest("Quiero vuelos a Bariloche", null));
         assertEquals("ASISTENTE_LOCAL", respVuelos.getProveedor());

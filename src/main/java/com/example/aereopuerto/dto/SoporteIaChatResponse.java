@@ -13,7 +13,7 @@ import java.util.List;
 @AllArgsConstructor
 public class SoporteIaChatResponse {
     private String respuesta;
-    private String proveedor; // "OPENAI" o "ASISTENTE_LOCAL"
+    private String proveedor; // "OPENROUTER" o "ASISTENTE_LOCAL"
     private boolean sugerirSoporteHumano;
     private List<String> sugerencias;
 }

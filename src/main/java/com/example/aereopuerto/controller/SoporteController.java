@@ -32,7 +32,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/soporte")
 @RequiredArgsConstructor
-@Tag(name = "Soporte", description = "Preguntas frecuentes administrables, asistente automático con IA (OpenAI) y chat de soporte con personal autorizado")
+@Tag(name = "Soporte", description = "Preguntas frecuentes administrables, asistente automático con IA (OpenRouter) y chat de soporte con personal autorizado")
 public class SoporteController {
 
     private final SoporteFaqService faqService;
@@ -48,7 +48,7 @@ public class SoporteController {
         return ResponseEntity.ok(faqService.listarActivas());
     }
 
-    @Operation(summary = "Consultar al asistente automático con IA", description = "Responde dudas usando OpenAI (o respaldo local) con contexto estrictamente público de vuelos, promociones, equipajes, asistencias y FAQs.")
+    @Operation(summary = "Consultar al asistente automático con IA", description = "Responde dudas usando OpenRouter (o respaldo local) con contexto estrictamente público de vuelos, promociones, equipajes, asistencias y FAQs.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Respuesta generada correctamente"),
             @ApiResponse(responseCode = "400", description = "Mensaje vacío o inválido")

@@ -227,6 +227,20 @@ public class AsientoService {
         }
     }
 
+    /** Cada categoría debe poder armar filas completas (letras por fila de su configuración). */
+    private static void validarMultiplosDeFila(int primera, int ejecutiva, int economica) {
+        int[] cantidades = { primera, ejecutiva, economica };
+        for (int i = 0; i < CATEGORIAS.size(); i++) {
+            ConfigCategoria cfg = CATEGORIAS.get(i);
+            int porFila = cfg.letras().size();
+            if (cantidades[i] % porFila != 0) {
+                throw new VueloInvalidoException(
+                        "Los asientos de " + cfg.etiqueta() + " deben ser múltiplo de " + porFila
+                                + " (filas completas).");
+            }
+        }
+    }
+
     /**
      * Valida la distribución de asientos por categoría de un vuelo (tanto en alta como en modificación)
      * sin escribir en la base de datos.
@@ -239,6 +253,7 @@ public class AsientoService {
         int total = primera + ejecutiva + economica;
 
         if (vuelo.getId() == null) {
+            validarMultiplosDeFila(primera, ejecutiva, economica);
             return;
         }
 
@@ -251,7 +266,18 @@ public class AsientoService {
 
         List<Asiento> actuales = asientoRepository.findByVueloId(vuelo.getId());
         if (actuales.isEmpty()) {
+            validarMultiplosDeFila(primera, ejecutiva, economica);
             return;
+        }
+
+        // Los vuelos viejos pueden tener cantidades que no son múltiplos: solo se exige si se cambian
+        Map<ClasesVuelo, Long> actualesPorCategoria = actuales.stream()
+                .collect(Collectors.groupingBy(AsientoService::categoriaEfectiva, Collectors.counting()));
+        long actualPrimera = actualesPorCategoria.getOrDefault(ClasesVuelo.PRIMERA, 0L);
+        long actualEjecutiva = actualesPorCategoria.getOrDefault(ClasesVuelo.BUSINESS, 0L);
+        long actualEconomica = actualesPorCategoria.getOrDefault(ClasesVuelo.ECONOMICA, 0L);
+        if (actualPrimera != primera || actualEjecutiva != ejecutiva || actualEconomica != economica) {
+            validarMultiplosDeFila(primera, ejecutiva, economica);
         }
 
         Integer avionActualId = actuales.stream()

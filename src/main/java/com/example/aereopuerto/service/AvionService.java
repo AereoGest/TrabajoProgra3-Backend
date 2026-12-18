@@ -34,6 +34,7 @@ public class AvionService {
 
     /** Límite razonable: el avión comercial más grande (A380) admite ~850 pasajeros. */
     static final int MAX_CAPACIDAD_PASAJEROS = 900;
+    static final int MIN_CAPACIDAD_PASAJEROS = 4;
     static final int MAX_LARGO_MODELO = 100;
     static final String PATRON_IDENTIFICADOR = "^LV-(A\\d+|[A-Z]{3})$";
 
@@ -213,7 +214,10 @@ public class AvionService {
             throw new AvionInvalidoException(
                     "La capacidad de pasajeros no puede superar " + MAX_CAPACIDAD_PASAJEROS + ".");
         }
-
+        if (avion.getCapacidadPasajeros() < MIN_CAPACIDAD_PASAJEROS || avion.getCapacidadPasajeros() % 2 != 0) {
+            throw new AvionInvalidoException(
+                    "La capacidad de pasajeros debe ser un número par, mínimo " + MIN_CAPACIDAD_PASAJEROS + ".");
+        }
         if (avion.getCapacidadBodega() == null || avion.getCapacidadBodega() <= 0) {
             throw new AvionInvalidoException("La capacidad de bodega debe ser mayor a 0.");
         }

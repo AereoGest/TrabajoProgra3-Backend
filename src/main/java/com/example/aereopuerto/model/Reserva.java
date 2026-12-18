@@ -3,6 +3,7 @@ package com.example.aereopuerto.model;
 import com.example.aereopuerto.model.enums.EstadoReserva;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.io.Serializable;
 import java.math.BigDecimal;
@@ -76,6 +77,7 @@ public class Reserva implements Serializable {
     private BigDecimal montoDescuentoPersonal;
 
     @OneToMany(mappedBy = "reserva", cascade = CascadeType.ALL, orphanRemoval = true)
+    @BatchSize(size = 50)
     @Builder.Default
     @ToString.Exclude
     @EqualsAndHashCode.Exclude

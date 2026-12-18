@@ -16,9 +16,9 @@ import com.example.aereopuerto.model.enums.EstadoReserva;
 import com.example.aereopuerto.model.enums.MetodosDePago;
 import com.example.aereopuerto.model.enums.estadoVuelo;
 import com.example.aereopuerto.repository.*;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
@@ -28,6 +28,7 @@ import org.springframework.cache.annotation.Caching;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -78,30 +79,39 @@ public class ReservaService {
     @Value("${tarifas.descuento-personal:0.40}")
     private BigDecimal tasaDescuentoPersonal = PoliticaDescuentoPersonal.TASA_POR_DEFECTO;
 
+    @Transactional(readOnly = true)
     @Cacheable(value = "reservas", key = "#id")
     public Reserva obtenerReservaPorId(Integer id) {
         Reserva reserva = reservaRepository.findById(id)
                 .orElseThrow(() -> new ReservaInvalidaException("Reserva no encontrada. ID: " + id));
         enriquecerEmailPersona(reserva);
+        inicializarRelaciones(reserva);
         return reserva;
     }
 
+    @Transactional(readOnly = true)
     @Cacheable(value = "reservas", key = "'todos'")
     public List<Reserva> obtenerTodasLasReservas() {
         List<Reserva> reservas = reservaRepository.findAll();
+        enriquecerEmailsEnLote(reservas);
         for (Reserva r : reservas) {
-            enriquecerEmailPersona(r);
+            inicializarRelaciones(r);
         }
         return reservas;
     }
 
+    @Transactional(readOnly = true)
     @Cacheable(value = "reservas", key = "'persona_' + (#usuarioAutenticado != null && #usuarioAutenticado.persona != null ? #usuarioAutenticado.persona.id : 0)")
     public List<Reserva> obtenerMisReservas(User usuarioAutenticado) {
         if (usuarioAutenticado == null || usuarioAutenticado.getPersona() == null) {
             return List.of();
         }
         Persona persona = usuarioAutenticado.getPersona();
-        return reservaRepository.findByPersona(persona);
+        List<Reserva> reservas = reservaRepository.findByPersona(persona);
+        for (Reserva r : reservas) {
+            inicializarRelaciones(r);
+        }
+        return reservas;
     }
 
     @Transactional
@@ -235,6 +245,7 @@ public class ReservaService {
         }
         Reserva guardada = reservaRepository.save(reserva);
         enriquecerEmailPersona(guardada);
+        inicializarRelaciones(guardada);
         return guardada;
     }
 
@@ -480,6 +491,7 @@ public class ReservaService {
 
         Reserva guardada = reservaRepository.save(reserva);
         enriquecerEmailPersona(guardada);
+        inicializarRelaciones(guardada);
         return guardada;
     }
 
@@ -487,6 +499,49 @@ public class ReservaService {
         if (r != null && r.getPersona() != null && r.getPersona().getId() != null) {
             userRepository.findByPersonaId(r.getPersona().getId())
                     .ifPresent(u -> r.getPersona().setEmail(u.getEmail()));
+        }
+    }
+
+    private void enriquecerEmailsEnLote(List<Reserva> reservas) {
+        if (reservas == null || reservas.isEmpty()) return;
+        Set<Integer> personaIds = new HashSet<>();
+        for (Reserva r : reservas) {
+            if (r != null && r.getPersona() != null && r.getPersona().getId() != null) {
+                personaIds.add(r.getPersona().getId());
+            }
+        }
+        if (personaIds.isEmpty()) return;
+        Map<Integer, String> emailPorPersona = new HashMap<>();
+        List<User> usuarios = userRepository.findByPersonaIdIn(personaIds);
+        if (usuarios != null) {
+            for (User u : usuarios) {
+                if (u != null && u.getPersona() != null && u.getPersona().getId() != null) {
+                    emailPorPersona.put(u.getPersona().getId(), u.getEmail());
+                }
+            }
+        }
+        for (Reserva r : reservas) {
+            if (r != null && r.getPersona() != null && r.getPersona().getId() != null) {
+                String email = emailPorPersona.get(r.getPersona().getId());
+                if (email != null) {
+                    r.getPersona().setEmail(email);
+                }
+            }
+        }
+    }
+
+    private void inicializarRelaciones(Reserva r) {
+        if (r == null) return;
+        Hibernate.initialize(r.getPersona());
+        Hibernate.initialize(r.getPasajes());
+        if (r.getPasajes() != null) {
+            for (Pasaje p : r.getPasajes()) {
+                if (p == null) continue;
+                Hibernate.initialize(p.getEquipajes());
+                Hibernate.initialize(p.getVuelo());
+                Hibernate.initialize(p.getAsiento());
+                Hibernate.initialize(p.getAsistenciaAlViajero());
+            }
         }
     }
 
@@ -673,6 +728,7 @@ public class ReservaService {
         cancelarReserva(id);
     }
 
+    @Transactional(readOnly = true)
     public List<Reserva> buscarTodasReservasConFiltros(
             String email,
             EstadoReserva estado,
@@ -691,6 +747,7 @@ public class ReservaService {
                 valorMinimo, valorMaximo, cantidadPasajes);
     }
 
+    @Transactional(readOnly = true)
     public List<Reserva> buscarMisReservasConFiltros(
             Persona persona,
             EstadoReserva estado,
@@ -722,7 +779,12 @@ public class ReservaService {
                 .and(ReservaSpecification.porValorMaximo(valorMaximo))
                 .and(ReservaSpecification.porCantidadPasajes(cantidadPasajes));
 
-        return reservaRepository.findAll(spec);
+        List<Reserva> reservas = reservaRepository.findAll(spec);
+        enriquecerEmailsEnLote(reservas);
+        for (Reserva r : reservas) {
+            inicializarRelaciones(r);
+        }
+        return reservas;
     }
 
     @CacheEvict(value = "reservas", key = "'persona_' + #personaId")

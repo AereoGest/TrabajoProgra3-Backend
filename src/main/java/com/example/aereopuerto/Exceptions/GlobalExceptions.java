@@ -2,6 +2,8 @@ package com.example.aereopuerto.Exceptions;
 
 import com.example.aereopuerto.dto.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptions {
 
@@ -118,7 +121,12 @@ public class GlobalExceptions {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> allErrors(Exception ex, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> allErrors(Exception ex, HttpServletRequest request, HttpServletResponse response) {
+        log.error("Error no controlado en {}: {}",
+                request != null ? request.getRequestURI() : "desconocido", ex.getMessage(), ex);
+        if (response != null && response.isCommitted()) {
+            return null;
+        }
         return build(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Error interno del servidor: " + ex.getMessage(), request);
     }

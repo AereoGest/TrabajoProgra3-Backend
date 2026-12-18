@@ -85,6 +85,7 @@ class ReservaServiceTest {
     private CapacidadCargaService capacidadCargaService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
     private DescuentoVueloService descuentoVueloService;
 
     @InjectMocks
@@ -455,7 +456,6 @@ class ReservaServiceTest {
                 .build();
 
         when(reservaRepository.findById(60)).thenReturn(Optional.of(reserva));
-        when(politicaService.calcular(reserva)).thenReturn(new BigDecimal("150000"));
 
         reservaService.cancelarReserva(60);
 
@@ -757,5 +757,40 @@ class ReservaServiceTest {
         // 100000 - 20% = 80000 base; +21% imp (16800) = 96800; +5% serv (4840) = 101640
         Reserva creada = reservaService.crearReserva(request);
         assertThat(creada.getValor()).isEqualByComparingTo("101640");
+    }
+
+    @Test
+    @DisplayName("obtenerTodasLasReservas enriquece emails en lote sin N+1 y conserva pasajes inicializados")
+    void obtenerTodasLasReservas_enriqueceEmailsEnLote() {
+        Pasaje pasaje = Pasaje.builder()
+                .id(1)
+                .codigoPasaje("PAS-001")
+                .vuelo(vuelo)
+                .equipajes(new ArrayList<>())
+                .nombre("Juan")
+                .apellido("Pérez")
+                .documento("35123456")
+                .build();
+        Reserva reserva = Reserva.builder()
+                .id(100)
+                .codigoReserva("AC-2026-TEST")
+                .persona(cliente)
+                .estadoReserva(EstadoReserva.CONFIRMADO)
+                .valor(new BigDecimal("100000"))
+                .cantidadPasajes(1)
+                .pasajes(new ArrayList<>(List.of(pasaje)))
+                .build();
+
+        User user = User.builder().email("juan@aerogest.com").persona(cliente).build();
+        when(reservaRepository.findAll()).thenReturn(List.of(reserva));
+        when(userRepository.findByPersonaIdIn(any())).thenReturn(List.of(user));
+
+        List<Reserva> resultado = reservaService.obtenerTodasLasReservas();
+
+        assertThat(resultado).hasSize(1);
+        assertThat(resultado.get(0).getPersona().getEmail()).isEqualTo("juan@aerogest.com");
+        assertThat(resultado.get(0).getPasajes()).hasSize(1);
+        verify(userRepository).findByPersonaIdIn(any());
+        verify(userRepository, never()).findByPersonaId(any());
     }
 }

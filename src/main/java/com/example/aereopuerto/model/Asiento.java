@@ -5,13 +5,15 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.io.Serializable;
+
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
 @Entity
 @Table(name = "asiento")
-public class Asiento {
+public class Asiento implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
@@ -25,6 +27,9 @@ public class Asiento {
 
     @ManyToOne
     @JoinColumn(name = "avion_id")
+    @JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Avion avion;
 
     @ManyToOne(fetch = FetchType.LAZY)

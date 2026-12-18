@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -16,5 +17,6 @@ public interface UserRepository extends JpaRepository<User, Integer>, JpaSpecifi
     Optional<User> findByVerificationToken(String token);
     Optional<User> findByResetToken(String token);
     Optional<User> findByPersonaId(Integer personaId);
+    List<User> findByPersonaIdIn(Collection<Integer> personaIds);
     List<User> findByRoleIn(List<Role> roles);
 }

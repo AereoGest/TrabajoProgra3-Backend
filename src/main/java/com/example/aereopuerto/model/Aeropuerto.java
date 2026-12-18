@@ -33,4 +33,10 @@ public class Aeropuerto implements Serializable {
     @Column(nullable = false)
     private String pais;
 
+    @Column(name = "latitud")
+    private Double latitud;
+
+    @Column(name = "longitud")
+    private Double longitud;
+
 }

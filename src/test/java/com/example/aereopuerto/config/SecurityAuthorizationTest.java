@@ -16,8 +16,11 @@ import com.example.aereopuerto.model.Asignacion;
 import com.example.aereopuerto.model.enums.RolEmpleado;
 import com.example.aereopuerto.service.AsignacionService;
 import com.example.aereopuerto.controller.VueloController;
+import com.example.aereopuerto.dto.EstimacionDuracionVueloDTO;
 import com.example.aereopuerto.service.CancelacionVueloService;
+import com.example.aereopuerto.service.CapacidadCargaService;
 import com.example.aereopuerto.service.CheckinService;
+import com.example.aereopuerto.service.EstimacionDuracionVueloService;
 import com.example.aereopuerto.service.PasajeService;
 import com.example.aereopuerto.service.ReservaService;
 import com.example.aereopuerto.service.VueloService;
@@ -58,6 +61,12 @@ class SecurityAuthorizationTest {
 
     @MockitoBean
     private CancelacionVueloService cancelacionVueloService;
+
+    @MockitoBean
+    private CapacidadCargaService capacidadCargaService;
+
+    @MockitoBean
+    private EstimacionDuracionVueloService estimacionDuracionVueloService;
 
     @MockitoBean
     private AuthService authService;
@@ -385,5 +394,38 @@ class SecurityAuthorizationTest {
                         .param("busqueda", "Carlos")
                         .param("rolEmpleado", "PILOTO"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("GET /api/vuelos/estimar-duracion sin autenticación devuelve 401")
+    void estimarDuracion_SinAutenticacion_Retorna401() throws Exception {
+        mockMvc.perform(get("/api/vuelos/estimar-duracion").param("origenId", "1").param("destinoId", "2"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(roles = "USUARIO")
+    @DisplayName("GET /api/vuelos/estimar-duracion con rol USUARIO devuelve 403 Forbidden")
+    void estimarDuracion_ConRolUsuario_Retorna403() throws Exception {
+        mockMvc.perform(get("/api/vuelos/estimar-duracion").param("origenId", "1").param("destinoId", "2"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("GET /api/vuelos/estimar-duracion con rol ADMIN devuelve 200 OK")
+    void estimarDuracion_ConRolAdmin_Retorna200() throws Exception {
+        when(estimacionDuracionVueloService.estimar(1, 2, false, null, null))
+                .thenReturn(EstimacionDuracionVueloDTO.builder()
+                        .estimable(true)
+                        .distanciaKm(646.0)
+                        .duracionMinutos(75)
+                        .duracionFormateada("1h 15m")
+                        .build());
+
+        mockMvc.perform(get("/api/vuelos/estimar-duracion").param("origenId", "1").param("destinoId", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estimable").value(true))
+                .andExpect(jsonPath("$.duracionMinutos").value(75));
     }
 }

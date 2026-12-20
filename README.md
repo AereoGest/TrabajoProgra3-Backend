@@ -27,7 +27,7 @@ El sistema se encuentra desplegado y operativo en ambiente de producción:
 * 🌍 **Sitio Web en Producción:** **[https://aereogest.duckdns.org](https://aereogest.duckdns.org)**
 * ⚙️ **Repositorio Backend:** **[GitHub - TrabajoProgra3-Backend](https://github.com/AereoGest/TrabajoProgra3-Backend)**
 * 🎨 **Repositorio Frontend:** **[GitHub - Front-End-AeroGest](https://github.com/AereoGest/Front-End-AeroGest)**
-* 📘 **Manuales de usuario (pasajero, empleado y administrador):** **[Ver manuales](URL_DE_LOS_MANUALES)**
+* 📘 **Manuales de usuario (pasajero, empleado y administrador):** **[Ver manuales](https://docs.google.com/document/d/1_gq6USz9wMPYnOp-To2tdq1jr0MLfwnFDnrjSy87AbQ/edit?usp=sharing)**
 
 > **Acceso Inmediato:** No requiere instalación de software local. Es accesible desde cualquier navegador moderno de escritorio.
 

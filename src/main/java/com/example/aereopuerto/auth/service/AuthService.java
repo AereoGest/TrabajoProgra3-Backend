@@ -64,7 +64,7 @@ public class AuthService {
                 user.setTwoFactorCode(null);
             }
             userRepository.save(user);
-            intentosFallidos2fa.remove(emailNorm);
+            intentosFallidos2fa.remove(user.getEmail());
 
             AuthResponse response = new AuthResponse();
             response.setRequires2fa(true);
@@ -290,7 +290,7 @@ public class AuthService {
         User user = userRepository.findByEmail(emailNorm)
                 .orElseThrow(() -> new IllegalArgumentException("Código de verificación incorrecto o expirado"));
 
-        int intentos = intentosFallidos2fa.getOrDefault(emailNorm, 0);
+        int intentos = intentosFallidos2fa.getOrDefault(user.getEmail(), 0);
         if (intentos >= MAX_INTENTOS_2FA) {
             throw new IllegalArgumentException("Demasiados intentos fallidos. Iniciá sesión nuevamente.");
         }
@@ -320,11 +320,11 @@ public class AuthService {
         }
 
         if (!verified) {
-            intentosFallidos2fa.put(emailNorm, intentos + 1);
+            intentosFallidos2fa.put(user.getEmail(), intentos + 1);
             throw new IllegalArgumentException("Código de verificación incorrecto o expirado");
         }
 
-        intentosFallidos2fa.remove(emailNorm);
+        intentosFallidos2fa.remove(user.getEmail());
         user.setTwoFactorCode(null);
         user.setTwoFactorCodeExpiry(null);
         userRepository.save(user);

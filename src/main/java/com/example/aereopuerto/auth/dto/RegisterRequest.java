@@ -8,7 +8,7 @@ public class RegisterRequest {
 
     @NotBlank(message = "El email es obligatorio")
     @Pattern(regexp = ReglasDatosPersonales.EMAIL, message = ReglasDatosPersonales.MENSAJE_EMAIL)
-    @Size(max = 150, message = "El email no puede superar los 150 caracteres")
+    @Size(max = 254, message = "El email no puede superar los 150 caracteres")
     private String email;
 
     @NotBlank(message = "La contraseña es obligatoria")

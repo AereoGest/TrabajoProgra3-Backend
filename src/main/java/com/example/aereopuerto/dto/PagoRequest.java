@@ -29,7 +29,7 @@ public class PagoRequest {
 
     @NotBlank(message = "El correo de facturación es obligatorio")
     @Pattern(regexp = ReglasDatosPersonales.EMAIL, message = ReglasDatosPersonales.MENSAJE_EMAIL)
-    @Size(max = 150, message = "El correo electrónico no puede superar los 150 caracteres")
+    @Size(max = 254, message = "El correo electrónico no puede superar los 150 caracteres")
     private String payerEmail;
 
     @NotBlank(message = "El tipo de documento del titular es obligatorio")

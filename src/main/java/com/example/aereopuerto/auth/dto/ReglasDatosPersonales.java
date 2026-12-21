@@ -4,6 +4,7 @@ import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.model.enums.Identificador;
 
 import java.time.LocalDate;
+import java.nio.charset.StandardCharsets;
 import java.time.Period;
 import java.util.Locale;
 import java.util.Set;
@@ -30,7 +31,7 @@ public final class ReglasDatosPersonales {
      * Correo electrónico estricto: sin espacios, con @, dominio válido y extensión de al menos 2 letras (.com, .com.ar, .org, etc.).
      */
     public static final String EMAIL =
-            "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)*\\.[a-zA-Z]{2,}$";
+            "^[a-zA-Z0-9ñÑ!#$%&'*/=?^_+\\-{|}~]+(?:\\.[a-zA-Z0-9ñÑ!#$%&'*/=?^_+\\-{|}~]+)*@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,}$";
     public static final String MENSAJE_EMAIL =
             "Ingresá un correo electrónico válido (por ejemplo: nombre@dominio.com o .com.ar, sin espacios)";
 
@@ -84,7 +85,14 @@ public final class ReglasDatosPersonales {
     public static boolean emailValido(String email) {
         if (email == null || email.isEmpty()) return false;
         if (!email.equals(email.trim())) return false;
-        return email.length() <= 150 && email.matches(EMAIL);
+        if (!email.matches(EMAIL)) return false;
+
+        String[] partes = email.toLowerCase(Locale.ROOT).split("@");
+        if (email.getBytes(StandardCharsets.UTF_8).length > 254
+                || partes[0].getBytes(StandardCharsets.UTF_8).length > 64) return false;
+
+        // Gmail no permite la ñ
+        return !(partes[0].contains("ñ") && partes[1].matches("(gmail|googlemail)\\.com"));
     }
 
     public static boolean nombreValido(String valor) {

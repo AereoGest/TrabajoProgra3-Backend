@@ -4,6 +4,7 @@ import com.example.aereopuerto.Exceptions.PagoException;
 import com.example.aereopuerto.Exceptions.PersonaInvalidaException;
 import com.example.aereopuerto.Exceptions.ReservaInvalidaException;
 import com.example.aereopuerto.Specifications.ReservaSpecification;
+import com.example.aereopuerto.auth.dto.ReglasDatosPersonales;
 import com.example.aereopuerto.auth.entity.Role;
 import com.example.aereopuerto.auth.entity.User;
 import com.example.aereopuerto.auth.repository.UserRepository;
@@ -13,6 +14,7 @@ import com.example.aereopuerto.dto.*;
 import com.example.aereopuerto.model.*;
 import com.example.aereopuerto.model.enums.ClasesVuelo;
 import com.example.aereopuerto.model.enums.EstadoReserva;
+import com.example.aereopuerto.model.enums.Identificador;
 import com.example.aereopuerto.model.enums.MetodosDePago;
 import com.example.aereopuerto.model.enums.estadoVuelo;
 import com.example.aereopuerto.repository.*;
@@ -27,6 +29,7 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -132,13 +135,20 @@ public class ReservaService {
         Optional<User> usuarioTitular = userRepository.findByPersonaId(persona.getId());
         usuarioTitular.ifPresent(u -> usuarioAutenticadoService.validarCuentaVerificada(u, "realizar una reserva"));
 
-        Vuelo vuelo = vueloRepository.findById(request.getVueloId())
+        Vuelo vuelo = vueloRepository.findByIdForUpdate(request.getVueloId())
+                .or(() -> vueloRepository.findById(request.getVueloId()))
                 .orElseThrow(() -> new ReservaInvalidaException(
                         "Vuelo no encontrado. ID: " + request.getVueloId()));
         if (vuelo.getEstado() == estadoVuelo.CANCELADO) {
             throw new ReservaInvalidaException("El vuelo " + vuelo.getId() + " está cancelado.");
         }
-        long vendidos = pasajeRepository.countByVueloId(vuelo.getId());
+        if (vuelo.getEstado() != null && !VueloService.esEstadoComprable(vuelo.getEstado())) {
+            throw new ReservaInvalidaException("El vuelo " + vuelo.getId() + " ya no admite reservas.");
+        }
+        if (vuelo.getFechaSalida() != null && vuelo.getHoraSalida() != null && VueloService.yaSalio(vuelo)) {
+            throw new ReservaInvalidaException("El vuelo " + vuelo.getId() + " ya partió o su fecha de salida venció.");
+        }
+        long vendidos = pasajeRepository.countActivosByVueloId(vuelo.getId(), EstadoReserva.CANCELADA);
         if (vendidos + request.getCantidadPasajes() > vuelo.capacidadTotalEfectiva()) {
             throw new ReservaInvalidaException("Sin disponibilidad en el vuelo " + vuelo.getId());
         }
@@ -148,22 +158,32 @@ public class ReservaService {
                 .persona(persona)
                 .codigoReserva(generarCodigoReserva())
                 .estadoReserva(EstadoReserva.PROCESANDO)
-                .fechaReserva(LocalDateTime.now())
+                .fechaReserva(ZonaHoraria.ahora())
                 .valor(BigDecimal.ZERO)
                 .cantidadPasajes(0)
                 .build();
 
-        BigDecimal base = BigDecimal.ZERO;
+        BigDecimal baseOriginal = BigDecimal.ZERO;
+        BigDecimal baseConPromo = BigDecimal.ZERO;
         BigDecimal extras = BigDecimal.ZERO;
         double pesoTotalEquipaje = 0.0;
-        BigDecimal precioUnitarioVuelo = descuentoVueloService.obtenerVigentePorVuelo(vuelo.getId())
-                .map(d -> d.calcularPrecioConDescuento(vuelo.getPrecioVuelo()))
-                .orElseGet(() -> BigDecimal.valueOf(vuelo.getPrecioVuelo()));
+        DescuentoVuelo promoVigente = descuentoVueloService != null
+                ? descuentoVueloService.obtenerVigentePorVuelo(vuelo.getId()).orElse(null)
+                : null;
+        BigDecimal precioOriginalUnitario = BigDecimal.valueOf(vuelo.getPrecioVuelo());
+        BigDecimal precioPromoUnitario = promoVigente != null
+                ? promoVigente.calcularPrecioConDescuento(vuelo.getPrecioVuelo())
+                : precioOriginalUnitario;
+
+        Set<Integer> asientosOcupadosEnVuelo = new HashSet<>(
+                Optional.ofNullable(pasajeRepository.findAsientosOcupadosPorVuelo(vuelo.getId(), EstadoReserva.CANCELADA))
+                        .orElse(List.of()));
 
         for (int i = 0; i < request.getPasajes().size(); i++) {
             PasajeRequest p = request.getPasajes().get(i);
             int nro = i + 1;
-            base = base.add(precioUnitarioVuelo);
+            baseOriginal = baseOriginal.add(precioOriginalUnitario);
+            baseConPromo = baseConPromo.add(precioPromoUnitario);
             Asiento asiento = null;
             if (p.getAsientoId() != null) {
                 asiento = asientoRepository.findById(p.getAsientoId())
@@ -180,12 +200,13 @@ public class ReservaService {
                             "Pasajero " + nro + ": el asiento " + asiento.getCodigo()
                                     + " no pertenece a este vuelo");
                 }
-                if (Boolean.TRUE.equals(asiento.getOcupado())) {
+                if (Boolean.TRUE.equals(asiento.getOcupado()) || asientosOcupadosEnVuelo.contains(asiento.getId())) {
                     throw new ReservaInvalidaException(
                             "Pasajero " + nro + ": el asiento " + asiento.getCodigo() + " ya está ocupado");
                 }
                 asiento.setOcupado(true);
                 asientoRepository.save(asiento);
+                asientosOcupadosEnVuelo.add(asiento.getId());
                 extras = extras.add(BigDecimal.valueOf(AsientoService.precioExtraEfectivo(asiento)));
             }
 
@@ -231,18 +252,22 @@ public class ReservaService {
 
         capacidadCargaService.validarCargaDisponible(vuelo, pesoTotalEquipaje, null);
 
-        BigDecimal totalBruto = calcularTotal(base, extras);
-        if (usuarioTitular.map(PoliticaDescuentoPersonal::aplicaDescuento).orElse(false)) {
-            BigDecimal tasa = PoliticaDescuentoPersonal.tasaEfectiva(tasaDescuentoPersonal);
-            BigDecimal descuento = PoliticaDescuentoPersonal.calcularDescuento(totalBruto, tasa);
-            reserva.setPorcentajeDescuentoPersonal(PoliticaDescuentoPersonal.porcentajeVisible(tasa));
-            reserva.setMontoDescuentoPersonal(descuento);
-            reserva.setValor(totalBruto.subtract(descuento).max(BigDecimal.ZERO));
-        } else {
-            reserva.setPorcentajeDescuentoPersonal(null);
-            reserva.setMontoDescuentoPersonal(null);
-            reserva.setValor(totalBruto);
-        }
+        BigDecimal totalSinDescuento = calcularTotal(baseOriginal, extras);
+        BigDecimal totalConPromocion = promoVigente != null ? calcularTotal(baseConPromo, extras) : totalSinDescuento;
+        PoliticaDescuentoPersonal.ResultadoDescuentoReserva mejorDescuento =
+                PoliticaDescuentoPersonal.resolverMejorDescuentoReserva(
+                        totalSinDescuento,
+                        totalConPromocion,
+                        promoVigente,
+                        usuarioTitular.orElse(null),
+                        tasaDescuentoPersonal);
+
+        reserva.setPorcentajeDescuentoPersonal(mejorDescuento.porcentajeDescuentoPersonal());
+        reserva.setMontoDescuentoPersonal(mejorDescuento.montoDescuentoPersonal());
+        reserva.setPorcentajeDescuentoPromocional(mejorDescuento.porcentajeDescuentoPromocional());
+        reserva.setMontoDescuentoPromocional(mejorDescuento.montoDescuentoPromocional());
+        reserva.setDescripcionDescuentoPromocional(mejorDescuento.descripcionDescuentoPromocional());
+        reserva.setValor(mejorDescuento.totalFinal());
         Reserva guardada = reservaRepository.save(reserva);
         enriquecerEmailPersona(guardada);
         inicializarRelaciones(guardada);
@@ -252,7 +277,8 @@ public class ReservaService {
     @Transactional
     @CacheEvict(value = "reservas", allEntries = true)
     public PagoResponse pagarReserva(Integer id, PagoRequest pago, User usuarioAutenticado) {
-        Reserva reserva = reservaRepository.findById(id)
+        Reserva reserva = reservaRepository.findByIdForUpdate(id)
+                .or(() -> reservaRepository.findById(id))
                 .orElseThrow(() -> new ReservaInvalidaException("Reserva no encontrada. ID: " + id));
 
         if (!reserva.getPersona().getId().equals(usuarioAutenticado.getPersona().getId())) {
@@ -263,11 +289,71 @@ public class ReservaService {
                     "La reserva no está pendiente de pago. Estado: " + reserva.getEstadoReserva());
         }
 
-        // se valida ANTES de cobrar
-        String cuil = pago.getCuil().replaceAll("[-\\s]", "");
-        if (!cuil.matches("\\d{11}")) {
-            throw new ReservaInvalidaException("El CUIL/CUIT debe tener 11 dígitos");
+        // Revalidación de disponibilidad bajo bloqueo pesimista antes de cobrar (evita comprar vuelos vencidos/cancelados)
+        if (reserva.getPasajes() != null && !reserva.getPasajes().isEmpty()
+                && reserva.getPasajes().get(0).getVuelo() != null
+                && reserva.getPasajes().get(0).getVuelo().getId() != null) {
+            Integer vueloId = reserva.getPasajes().get(0).getVuelo().getId();
+            Vuelo vueloActual = vueloRepository.findByIdForUpdate(vueloId)
+                    .or(() -> vueloRepository.findById(vueloId))
+                    .orElse(reserva.getPasajes().get(0).getVuelo());
+            boolean noComprable = (vueloActual.getEstado() != null && !VueloService.esEstadoComprable(vueloActual.getEstado()))
+                    || (vueloActual.getFechaSalida() != null && vueloActual.getHoraSalida() != null && VueloService.yaSalio(vueloActual));
+            if (noComprable) {
+                liberarAsientosYCancelar(reserva);
+                throw new ReservaInvalidaException(
+                        "El vuelo ya no se encuentra disponible para completar el pago. Tu reserva pendiente fue liberada.");
+            }
         }
+
+        // Validación fiscal, identificación dinámica según país y correo/teléfono ANTES de cobrar
+        if (!ReglasDatosPersonales.situacionFiscalValida(pago.getSituacionFiscal())) {
+            throw new ReservaInvalidaException(
+                    "La situación fiscal seleccionada no es válida.");
+        }
+        if (!ReglasDatosPersonales.emailValido(pago.getPayerEmail())) {
+            throw new ReservaInvalidaException(ReglasDatosPersonales.MENSAJE_EMAIL);
+        }
+        pago.setPayerEmail(ReglasDatosPersonales.normalizarEmail(pago.getPayerEmail()));
+
+        if (pago.getTelefono() != null && !pago.getTelefono().isBlank()
+                && !ReglasDatosPersonales.telefonoValido(pago.getTelefono())) {
+            throw new ReservaInvalidaException(ReglasDatosPersonales.MENSAJE_TELEFONO);
+        }
+
+        String pais = (pago.getPaisFacturacion() == null || pago.getPaisFacturacion().isBlank())
+                ? "AR"
+                : pago.getPaisFacturacion().trim().toUpperCase(Locale.ROOT);
+        String idFiscalNormalizado;
+        if ("AR".equals(pais) || "ARGENTINA".equals(pais)) {
+            pais = "AR";
+            if (!ReglasDatosPersonales.esCuitCuilValido(pago.getCuil())) {
+                throw new ReservaInvalidaException(
+                        "El CUIT/CUIL ingresado es inválido (verificá los 11 dígitos, el prefijo 20/23/24/27/30/33/34 y el dígito verificador).");
+            }
+            idFiscalNormalizado = ReglasDatosPersonales.normalizarCuitCuil(pago.getCuil());
+        } else {
+            pais = "EXTERIOR";
+            if (!ReglasDatosPersonales.esIdFiscalExteriorValido(pago.getCuil())) {
+                throw new ReservaInvalidaException(
+                        "El pasaporte o ID fiscal del exterior debe tener entre 6 y 20 caracteres alfanuméricos.");
+            }
+            idFiscalNormalizado = pago.getCuil().trim().toUpperCase(Locale.ROOT);
+        }
+
+        if (pago.getPayerDocType() != null && pago.getPayerDocNumber() != null) {
+            String docTitular = pago.getPayerDocNumber().trim();
+            if ("DNI".equalsIgnoreCase(pago.getPayerDocType().trim())) {
+                if (!docTitular.matches(ReglasDatosPersonales.DNI)) {
+                    throw new ReservaInvalidaException("El DNI del titular de la tarjeta debe tener 7 u 8 dígitos válidos.");
+                }
+            } else if (!docTitular.toUpperCase(Locale.ROOT).matches("^[A-Z0-9]{5,20}$")) {
+                throw new ReservaInvalidaException("El documento del titular de la tarjeta es inválido.");
+            }
+            pago.setPayerDocNumber(docTitular.toUpperCase(Locale.ROOT));
+        }
+        String cuil = idFiscalNormalizado;
+        final String paisNormalizado = pais;
 
         // SCRUM-58: si usa millas, se descuentan del saldo y del total a cobrar (1 milla = $1)
         int millasACanjear = pago.getMillasACanjear() != null ? pago.getMillasACanjear() : 0;
@@ -304,7 +390,7 @@ public class ReservaService {
                 reserva.setEstadoReserva(EstadoReserva.CONFIRMADO);
                 millasService.acreditarCompra(reserva); // SCRUM-95: suma 1 milla cada $100 pagados
                 reservaRepository.save(reserva);
-                Factura factura = crearFactura(reserva, pago, cuil, montoACobrar, pagaTodoConMillas);
+                Factura factura = crearFactura(reserva, pago, cuil, paisNormalizado, montoACobrar, pagaTodoConMillas);
                 try {
                     Integer personaId = reserva.getPersona().getId();
                     // Solo se quita el vuelo pagado: si había más vuelos en el carrito, siguen ahí para reservarse aparte.
@@ -380,13 +466,22 @@ public class ReservaService {
 
             normalizar(p);
 
-            boolean documentoValido = switch (p.getTipoDocumento()) {
-                case DNI -> p.getDocumento().matches("\\d{7,8}");
-                case PASAPORTE -> p.getDocumento().matches("[A-Z0-9]{6,20}");
-            };
-            if (!documentoValido) {
-                throw new ReservaInvalidaException(
-                        "Pasajero " + nro + ": el documento no es válido para el tipo " + p.getTipoDocumento());
+            if (!ReglasDatosPersonales.nombreValido(p.getNombre())) {
+                throw new ReservaInvalidaException("Pasajero " + nro + " (nombre): " + ReglasDatosPersonales.MENSAJE_NOMBRE);
+            }
+            if (!ReglasDatosPersonales.nombreValido(p.getApellido())) {
+                throw new ReservaInvalidaException("Pasajero " + nro + " (apellido): " + ReglasDatosPersonales.MENSAJE_NOMBRE);
+            }
+
+            if (!ReglasDatosPersonales.documentoValido(p.getTipoDocumento(), p.getDocumento())) {
+                String detalle = p.getTipoDocumento() == Identificador.DNI
+                        ? "el DNI debe tener 7 u 8 dígitos válidos (sin espacios, letras ni todos ceros)"
+                        : "el pasaporte debe tener entre 6 y 9 caracteres alfanuméricos sin espacios ni guiones";
+                throw new ReservaInvalidaException("Pasajero " + nro + ": " + detalle);
+            }
+
+            if (p.getEmail() != null && !ReglasDatosPersonales.emailValido(p.getEmail())) {
+                throw new ReservaInvalidaException("Pasajero " + nro + ": " + ReglasDatosPersonales.MENSAJE_EMAIL);
             }
 
             if (!documentos.add(p.getTipoDocumento() + "-" + p.getDocumento())) {
@@ -399,7 +494,7 @@ public class ReservaService {
                     throw new ReservaInvalidaException(
                             "Pasajero " + nro + ": la fecha de nacimiento no puede ser anterior al 01/01/1900");
                 }
-                if (!p.getFechaNacimiento().isBefore(LocalDate.now())) {
+                if (!p.getFechaNacimiento().isBefore(ZonaHoraria.hoy())) {
                     throw new ReservaInvalidaException(
                             "Pasajero " + nro + ": la fecha de nacimiento debe ser anterior a hoy");
                 }
@@ -418,8 +513,10 @@ public class ReservaService {
         }
         p.setNombre(p.getNombre() != null ? p.getNombre().trim() : "");
         p.setApellido(p.getApellido() != null ? p.getApellido().trim() : "");
-        p.setDocumento(p.getDocumento().replaceAll("[\\s.\\-]", "").toUpperCase());
-        p.setEmail(p.getEmail() == null || p.getEmail().isBlank() ? null : p.getEmail().trim());
+        p.setDocumento(ReglasDatosPersonales.normalizarDocumentoEstricto(p.getTipoDocumento(), p.getDocumento()));
+        p.setEmail(p.getEmail() == null || p.getEmail().isBlank()
+                ? null
+                : ReglasDatosPersonales.normalizarEmail(p.getEmail()));
     }
 
     private static final String ALFABETO_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -577,22 +674,23 @@ public class ReservaService {
         Reserva reserva = reservaRepository.findById(id)
                 .orElseThrow(() -> new ReservaInvalidaException("Reserva no encontrada"));
         boolean esAdmin = usuarioAutenticado.getRole() == Role.ROLE_ADMIN;
-        boolean esAdminOEmpleado = esAdmin || usuarioAutenticado.getRole() == Role.ROLE_EMPLEADO;
         boolean esPropia = reserva.getPersona().getId().equals(usuarioAutenticado.getPersona().getId());
 
-        if (!esAdminOEmpleado && !esPropia) {
+        if (!esAdmin && !esPropia) {
             throw new ReservaInvalidaException("La reserva no pertenece al usuario autenticado.");
         }
         if (vueloYaSalio(reserva)) {
             throw new ReservaInvalidaException("No se puede cancelar una reserva de un vuelo que ya salió.");
         }
 
-        if (esAdmin) {
-            // Admin: cancela la aerolínea y se devuelve el 100%
+        if (esAdmin && !esPropia) {
+            // Admin cancelando una reserva de tercero: cancela la aerolínea y se devuelve el 100%
+            cancelarReserva(id, MOTIVO_CANCELADA_POR_AEROLINEA, true);
+        } else if (esAdmin) {
             cancelarReserva(id, MOTIVO_CANCELADA_POR_AEROLINEA, true);
         } else {
-            // Usuario o empleado: se aplica la política de días
-            cancelarReserva(id, esPropia ? MOTIVO_CANCELADA_POR_CLIENTE : MOTIVO_CANCELADA_POR_AEROLINEA, false);
+            // Usuario o empleado cancelando su propia reserva: política de días
+            cancelarReserva(id, MOTIVO_CANCELADA_POR_CLIENTE, false);
         }
     }
 
@@ -606,7 +704,7 @@ public class ReservaService {
                 .anyMatch(v -> LocalDateTime.of(
                         v.getFechaSalida(),
                         v.getHoraSalida() != null ? v.getHoraSalida() : LocalTime.MIDNIGHT
-                ).isBefore(LocalDateTime.now()));
+                ).isBefore(ZonaHoraria.ahora()));
     }
 
     /** Cuánto se devolvería si se cancela ahora (no modifica nada). Admin: 100%; resto: política de días. */
@@ -615,11 +713,25 @@ public class ReservaService {
         Reserva reserva = reservaRepository.findById(id)
                 .orElseThrow(() -> new ReservaInvalidaException("Reserva no encontrada"));
         boolean esAdmin = usuarioAutenticado.getRole() == Role.ROLE_ADMIN;
-        boolean esAdminOEmpleado = esAdmin || usuarioAutenticado.getRole() == Role.ROLE_EMPLEADO;
-        if (!esAdminOEmpleado && !reserva.getPersona().getId().equals(usuarioAutenticado.getPersona().getId())) {
+        if (!esAdmin && !reserva.getPersona().getId().equals(usuarioAutenticado.getPersona().getId())) {
             throw new ReservaInvalidaException("La reserva no pertenece al usuario autenticado.");
         }
         return esAdmin ? politicaService.simularTotal(reserva) : politicaService.simular(reserva);
+    }
+
+    /** Libera asientos bloqueados por reservas PROCESANDO abandonadas por más de 30 minutos. */
+    @Scheduled(fixedDelay = 300_000)
+    @Transactional
+    @CacheEvict(value = "reservas", allEntries = true)
+    public void expirarReservasProcesandoAbandonadas() {
+        LocalDateTime limite = ZonaHoraria.ahora().minusMinutes(30);
+        List<Reserva> expiradas = reservaRepository.findByEstadoReservaAndFechaReservaBefore(
+                EstadoReserva.PROCESANDO, limite);
+        for (Reserva r : expiradas) {
+            r.setMotivoCancelacion("Reserva expirada por falta de pago");
+            r.setMontoReembolso(BigDecimal.ZERO);
+            liberarAsientosYCancelar(r);
+        }
     }
 
     /** Calcula el reembolso y lo deja registrado en la reserva junto al motivo. */
@@ -637,13 +749,17 @@ public class ReservaService {
     }
 
     /** La factura registra lo que se cobró en dinero (sin la parte que se pagó con millas). */
-    private Factura crearFactura(Reserva reserva, PagoRequest pago, String cuil, BigDecimal montoCobrado, boolean pagadoConMillas) {
+    private Factura crearFactura(Reserva reserva, PagoRequest pago, String cuil, String paisFacturacion, BigDecimal montoCobrado, boolean pagadoConMillas) {
+        String situacion = pago.getSituacionFiscal().trim();
         Factura factura = Factura.builder()
                 .reserva(reserva)
                 .CUIL(cuil)
-                .situacionFiscal(pago.getSituacionFiscal())
+                .situacionFiscal(situacion)
+                .tipoComprobante(ReglasDatosPersonales.tipoComprobantePara(situacion))
+                .paisFacturacion(paisFacturacion)
+                .telefonoFacturacion(pago.getTelefono() != null && !pago.getTelefono().isBlank() ? pago.getTelefono().trim() : null)
                 .metodoDePago(pagadoConMillas ? MetodosDePago.MILLAS : mapPaymentMethod(pago.getPaymentMethodId()))
-                .fechaEmision(LocalDateTime.now())
+                .fechaEmision(ZonaHoraria.ahora())
                 .cuotas(pagadoConMillas ? 1 : pago.getInstallments())
                 .totalPagado(montoCobrado.doubleValue())
                 .build();

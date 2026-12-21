@@ -3,8 +3,10 @@ package com.example.aereopuerto.service;
 import com.example.aereopuerto.Exceptions.PersonaInvalidaException;
 import com.example.aereopuerto.Specifications.PersonaSpecification;
 import com.example.aereopuerto.auth.dto.CompletarPerfilRequest;
+import com.example.aereopuerto.auth.dto.ReglasDatosPersonales;
 import com.example.aereopuerto.auth.repository.UserRepository;
 import com.example.aereopuerto.model.Persona;
+import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.model.enums.Identificador;
 import com.example.aereopuerto.model.enums.Sexo;
 import com.example.aereopuerto.repository.PersonaRepository;
@@ -54,41 +56,70 @@ public class PersonaService {
     @CachePut(value = "clientes", key = "#result.id")
     @CacheEvict(value = "clientes", key = "'todos'")
     public Persona crearCliente(Persona persona) {
-        if (persona != null && persona.getFechaNacimiento() != null) {
-            validarFechaNacimiento(persona.getFechaNacimiento());
+        if (persona == null) {
+            throw new PersonaInvalidaException("Los datos de la persona son obligatorios.");
         }
-        return personaRepository.save(persona);
+        validarDatosPersona(persona);
+        // Bloquea mass-assignment de ID existente o saldo de millas arbitrario
+        Persona nueva = Persona.builder()
+                .nombre(persona.getNombre().trim())
+                .apellido(persona.getApellido().trim())
+                .fechaNacimiento(persona.getFechaNacimiento())
+                .identificador(persona.getIdentificador())
+                .numeroIdentificador(ReglasDatosPersonales.normalizarDocumentoEstricto(
+                        persona.getIdentificador(), persona.getNumeroIdentificador()))
+                .sexo(persona.getSexo())
+                .saldoMillas(0)
+                .build();
+        return personaRepository.save(nueva);
     }
 
     @CachePut(value = "clientes", key = "#result.id")
     @CacheEvict(value = "clientes", key = "'todos'")
     public Persona actualizarCliente(Integer id, Persona persona) {
-
+        if (persona == null) {
+            throw new PersonaInvalidaException("Los datos de la persona son obligatorios.");
+        }
         Persona c = personaRepository.findById(id)
                 .orElseThrow(() -> new PersonaInvalidaException("Persona no encontrado. ID: " + id));
 
+        validarDatosPersona(persona);
+
         if (persona.getFechaNacimiento() != null) {
-            validarFechaNacimiento(persona.getFechaNacimiento());
             c.setFechaNacimiento(persona.getFechaNacimiento());
         }
 
-        c.setNombre(persona.getNombre());
-        c.setApellido(persona.getApellido());
-//        c.setMail(cliente.getMail());
+        c.setNombre(persona.getNombre().trim());
+        c.setApellido(persona.getApellido().trim());
         c.setIdentificador(persona.getIdentificador());
-  //      c.setTelefono(cliente.getTelefono());
-        c.setNumeroIdentificador(persona.getNumeroIdentificador());
-  //      c.setFecha_nacimiento(cliente.getFecha_nacimiento());
+        c.setNumeroIdentificador(ReglasDatosPersonales.normalizarDocumentoEstricto(
+                persona.getIdentificador(), persona.getNumeroIdentificador()));
         c.setSexo(persona.getSexo());
 
         return personaRepository.save(c);
+    }
+
+    private void validarDatosPersona(Persona persona) {
+        if (!ReglasDatosPersonales.nombreValido(persona.getNombre())) {
+            throw new PersonaInvalidaException("Nombre inválido: " + ReglasDatosPersonales.MENSAJE_NOMBRE);
+        }
+        if (!ReglasDatosPersonales.nombreValido(persona.getApellido())) {
+            throw new PersonaInvalidaException("Apellido inválido: " + ReglasDatosPersonales.MENSAJE_NOMBRE);
+        }
+        if (persona.getIdentificador() != null && persona.getNumeroIdentificador() != null
+                && !ReglasDatosPersonales.documentoValido(persona.getIdentificador(), persona.getNumeroIdentificador())) {
+            throw new PersonaInvalidaException("El número de documento no es válido para " + persona.getIdentificador());
+        }
+        if (persona.getFechaNacimiento() != null) {
+            validarFechaNacimiento(persona.getFechaNacimiento());
+        }
     }
 
     private void validarFechaNacimiento(LocalDate fechaNacimiento) {
         if (fechaNacimiento.isBefore(CompletarPerfilRequest.FECHA_NACIMIENTO_MINIMA)) {
             throw new PersonaInvalidaException("La fecha de nacimiento no puede ser anterior al 01/01/1900");
         }
-        if (!fechaNacimiento.isBefore(LocalDate.now())) {
+        if (!fechaNacimiento.isBefore(ZonaHoraria.hoy())) {
             throw new PersonaInvalidaException("La fecha de nacimiento debe ser anterior a hoy");
         }
     }

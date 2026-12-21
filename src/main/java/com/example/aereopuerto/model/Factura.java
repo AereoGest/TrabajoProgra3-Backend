@@ -28,6 +28,15 @@ public class Factura implements Serializable{
     @Column(nullable = false, name="situacion_fiscal")
     private String situacionFiscal;
 
+    @Column(name = "tipo_comprobante", length = 20)
+    private String tipoComprobante;
+
+    @Column(name = "pais_facturacion", length = 20)
+    private String paisFacturacion;
+
+    @Column(name = "telefono_facturacion", length = 20)
+    private String telefonoFacturacion;
+
     @ManyToOne
     @JoinColumn(name = "reserva_id", nullable = false)
     private Reserva reserva;

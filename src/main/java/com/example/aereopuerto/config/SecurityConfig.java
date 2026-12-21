@@ -44,7 +44,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register", "/api/auth/verify-2fa", "/api/auth/logout", "/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/resend-verification").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/verify").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/vuelos/estimar-duracion").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/api/vuelos/disponibles", "/api/vuelos/disponibles/filtrar", "/api/vuelos/{id}", "/api/vuelos/{id}/capacidad-carga").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/vuelos/disponibles", "/api/vuelos/disponibles/filtrar", "/api/vuelos/{id:\\d+}", "/api/vuelos/{id:\\d+}/capacidad-carga", "/api/vuelos/{id:\\d+}/alternativos").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/legal/vigentes").permitAll()
+                        .requestMatchers("/api/legal/**").hasAnyAuthority("ROLE_INCOMPLETO", "ROLE_USUARIO", "ROLE_EMPLEADO", "ROLE_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/asientos/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/config/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/descuentos/vigentes", "/api/descuentos/vuelo/{vueloId}").permitAll()
@@ -93,18 +95,21 @@ public class SecurityConfig {
                                                 "/api/aviones",
                                                 "/api/vuelos/validar",
                                                 "/api/reservas",
+                                                "/api/personas",
                                                 "/api/pasajes",
                                                 "/api/equipajes",
                                                 "/api/asistenciasAlViajero",
                                                 "/api/asignacion"
                         ).hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/facturas").hasAnyRole("EMPLEADO", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/facturas/{id}").hasAnyRole("EMPLEADO", "ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/facturas/{id}").hasAnyRole("EMPLEADO", "ADMIN")
 
                         .requestMatchers(
                                 HttpMethod.PUT, "/api/vuelos/{id}",
                                                 "/api/aviones/{id}",
                                                 "/api/reservas/{id}",
                                                 "/api/personas/{id}",
-                                                "/api/facturas/{id}",
                                                 "/api/pasajes/{id}",
                                                 "/api/equipajes/{id}",
                                                 "/api/asistenciasAlViajero/{id}",
@@ -118,7 +123,6 @@ public class SecurityConfig {
                                                   "/api/vuelos/{id}",
                                                   "/api/aviones/{id}",
                                                   "/api/personas/{id}",
-                                                  "/api/facturas/{id}",
                                                   "/api/pasajes/{id}",
                                                   "/api/asignacion/{id}"
 
@@ -131,7 +135,6 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 "/api/reservas/**",
-                                "/api/personas/**",
                                 "/api/pasajes/**",
                                 "/api/favoritos/**",
                                 "/api/facturas/**",
@@ -140,6 +143,7 @@ public class SecurityConfig {
                                 "/api/auth/perfil",
                                 "/api/equipajes"
                         ).hasAnyRole("USUARIO", "EMPLEADO", "ADMIN", "INCOMPLETO")
+                        .requestMatchers("/api/personas/**").hasRole("ADMIN")
 
                         // Alta, modificación y baja de aeropuertos: solo administradores
                         .requestMatchers(HttpMethod.POST, "/api/aeropuertos", "/api/aeropuertos/**").hasRole("ADMIN")
@@ -160,9 +164,9 @@ public class SecurityConfig {
                                 "/api/asignacion/**"
                         ).hasRole("ADMIN")
 
-                        .requestMatchers(HttpMethod.GET, "/api/destinos", "/api/destinos/*/ver-reviews", "/api/reviews/todas").permitAll()
-                        .requestMatchers("/mis-destinos-viajados").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/destinos/*/realizar-review").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/reviews/destinos", "/api/reviews/destinos/*/ver-reviews", "/api/reviews/todas").permitAll()
+                        .requestMatchers("/api/reviews/mis-destinos-viajados").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/reviews/destinos/*/realizar-review").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/reviews/*/moderar").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/reviews/*").hasRole("ADMIN")
 

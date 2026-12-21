@@ -44,8 +44,8 @@ public class MercadoPagoService {
                                             String payerEmail, String payerDocType,
                                             String payerDocNumber, String descripcion, String externalReference) {
 
-        if (usarMock || "mock".equalsIgnoreCase(token) || "test_token".equalsIgnoreCase(token)) {
-            log.info("Procesando pago con mock para externalReference: {}", externalReference);
+        if (usarMock) {
+            log.info("Procesando pago simulado para externalReference: {}", externalReference);
             Map<String, Object> mock = new HashMap<>();
             mock.put("status", "approved");
             mock.put("status_detail", "accredited");
@@ -119,7 +119,7 @@ public class MercadoPagoService {
 
     private String parsearErrorMercadoPago(String body, int statusCode) {
         if (body == null || body.isBlank()) {
-            return "Error al procesar el pago en Mercado Pago (HTTP " + statusCode + ")";
+            return "No se pudo procesar el pago con el proveedor. Verificá los datos e intentá nuevamente.";
         }
         try {
             JsonNode root = objectMapper.readTree(body);
@@ -135,6 +135,6 @@ public class MercadoPagoService {
             }
         } catch (Exception ignored) {
         }
-        return "Mercado Pago respondio " + statusCode + ": " + body;
+        return "El pago fue rechazado o no pudo procesarse. Verificá los datos de tu tarjeta e intentá nuevamente.";
     }
 }

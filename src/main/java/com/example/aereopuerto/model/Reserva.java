@@ -76,6 +76,18 @@ public class Reserva implements Serializable {
     @Column(name = "monto_descuento_personal", precision = 12, scale = 2)
     private BigDecimal montoDescuentoPersonal;
 
+    /** Porcentaje de descuento promocional aplicado sobre el vuelo (si resultó mayor que el descuento personal). */
+    @Column(name = "porcentaje_descuento_promocional", precision = 5, scale = 2)
+    private BigDecimal porcentajeDescuentoPromocional;
+
+    /** Monto ahorrado por descuento promocional del vuelo. */
+    @Column(name = "monto_descuento_promocional", precision = 12, scale = 2)
+    private BigDecimal montoDescuentoPromocional;
+
+    /** Descripción del descuento promocional aplicado. */
+    @Column(name = "descripcion_descuento_promocional", length = 150)
+    private String descripcionDescuentoPromocional;
+
     @OneToMany(mappedBy = "reserva", cascade = CascadeType.ALL, orphanRemoval = true)
     @BatchSize(size = 50)
     @Builder.Default

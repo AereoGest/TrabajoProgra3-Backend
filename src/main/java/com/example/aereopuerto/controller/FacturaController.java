@@ -1,9 +1,11 @@
 package com.example.aereopuerto.controller;
 
+import com.example.aereopuerto.auth.dto.ReglasDatosPersonales;
 import com.example.aereopuerto.auth.entity.User;
 import com.example.aereopuerto.dto.FacturaDTO;
 import com.example.aereopuerto.model.Factura;
 import com.example.aereopuerto.service.FacturaService;
+import org.springframework.web.util.HtmlUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -140,9 +142,11 @@ public class FacturaController {
                 <tr><td><strong>Total</strong></td><td><strong>$%.2f</strong></td></tr>
             """, f.getReserva().getId(), f.getReserva().getCantidadPasajes(), f.getReserva().getValor());
             if (f.getReserva().getPersona() != null) {
+                String nom = HtmlUtils.htmlEscape(f.getReserva().getPersona().getNombre() != null ? f.getReserva().getPersona().getNombre() : "");
+                String ape = HtmlUtils.htmlEscape(f.getReserva().getPersona().getApellido() != null ? f.getReserva().getPersona().getApellido() : "");
                 reservaInfo = String.format("""
                     <tr><td><strong>Cliente</strong></td><td>%s %s</td></tr>
-                """, f.getReserva().getPersona().getNombre(), f.getReserva().getPersona().getApellido()) + reservaInfo;
+                """, nom, ape) + reservaInfo;
             }
         }
         String cuotasInfo = "";
@@ -151,10 +155,17 @@ public class FacturaController {
                 <tr><td><strong>Cuotas</strong></td><td>%d cuotas de <strong>$%.2f</strong></td></tr>
             """, f.getCuotas(), (f.getTotalPagado() != null ? f.getTotalPagado() : 0) / f.getCuotas());
         }
+        String tipoComprobante = HtmlUtils.htmlEscape(
+                f.getTipoComprobante() != null && !f.getTipoComprobante().isBlank()
+                        ? f.getTipoComprobante()
+                        : ReglasDatosPersonales.tipoComprobantePara(f.getSituacionFiscal()));
+        String cuilSeguro = HtmlUtils.htmlEscape(f.getCUIL() != null ? f.getCUIL() : "—");
+        String situacionSegura = HtmlUtils.htmlEscape(f.getSituacionFiscal() != null ? f.getSituacionFiscal() : "—");
+        String metodoSeguro = HtmlUtils.htmlEscape(metodoLabel);
         String html = """
             <!DOCTYPE html>
             <html lang="es">
-            <head><meta charset="UTF-8"><title>Factura #%d</title>
+            <head><meta charset="UTF-8"><title>%s #%d</title>
             <style>
                 * { margin:0; padding:0; box-sizing:border-box; }
                 body { font-family:'Segoe UI',Arial,sans-serif; color:#1a1a2e; padding:40px; }
@@ -174,7 +185,7 @@ public class FacturaController {
             <body><div class="invoice">
                 <div class="header">
                     <div><div class="title">Aero<span>Gest</span></div>
-                         <div class="meta">Comprobante de pago</div></div>
+                         <div class="meta">%s</div></div>
                     <div style="text-align:right">
                         <div style="font-size:22px;font-weight:700">#%d</div>
                         <div class="meta">%s</div>
@@ -183,26 +194,31 @@ public class FacturaController {
                 <table>
                     %s
                     %s
-                    <tr><td><strong>CUIL</strong></td><td>%s</td></tr>
+                    <tr><td><strong>Identificación fiscal</strong></td><td>%s</td></tr>
                     <tr><td><strong>Situación fiscal</strong></td><td>%s</td></tr>
+                    <tr><td><strong>Tipo de comprobante</strong></td><td>%s</td></tr>
                     <tr><td><strong>Método de pago</strong></td><td>%s</td></tr>
                 </table>
                 <div class="footer">Generado el %s &mdash; AeroGest</div>
             </div></body></html>
         """.formatted(
+                tipoComprobante,
                 f.getId(),
+                tipoComprobante,
                 f.getId(),
                 f.getFechaEmision() != null ?
                         java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").format(f.getFechaEmision()) : "—",
                 reservaInfo,
                 cuotasInfo,
-                f.getCUIL() != null ? f.getCUIL() : "—",
-                f.getSituacionFiscal() != null ? f.getSituacionFiscal() : "—",
-                metodoLabel,
-                java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                cuilSeguro,
+                situacionSegura,
+                tipoComprobante,
+                metodoSeguro,
+                com.example.aereopuerto.model.ZonaHoraria.ahora().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
         );
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=factura-" + f.getId() + ".html")
+                .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
                 .contentType(MediaType.TEXT_HTML)
                 .body(html);
     }

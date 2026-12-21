@@ -28,6 +28,7 @@ public class AlertaPrecioService {
     private final AlertaPrecioRepository alertaPrecioRepository;
     private final VueloRepository vueloRepository;
     private final UsuarioAutenticadoService usuarioAutenticadoService;
+    private final DescuentoVueloService descuentoVueloService;
 
     @Transactional(readOnly = true)
     public List<AlertaPrecioResponse> obtenerMisAlertas(String email) {
@@ -65,7 +66,7 @@ public class AlertaPrecioService {
                 .map(existente -> {
                     existente.setPrecioObjetivo(precioObjetivo);
                     if (Boolean.FALSE.equals(existente.getActiva()) && activa) {
-                        existente.setPrecioReferencia(vuelo.getPrecioVuelo());
+                        existente.setPrecioReferencia(precioEfectivo(vuelo));
                     }
                     existente.setActiva(activa);
                     existente.setFechaActualizacion(ahora);
@@ -74,7 +75,7 @@ public class AlertaPrecioService {
                 .orElseGet(() -> AlertaPrecio.builder()
                         .persona(persona)
                         .vuelo(vuelo)
-                        .precioReferencia(vuelo.getPrecioVuelo())
+                        .precioReferencia(precioEfectivo(vuelo))
                         .precioObjetivo(precioObjetivo)
                         .activa(activa)
                         .fechaCreacion(ahora)
@@ -98,7 +99,7 @@ public class AlertaPrecioService {
         alerta.setPrecioObjetivo(precioObjetivo);
         if (request != null && request.getActiva() != null) {
             if (Boolean.FALSE.equals(alerta.getActiva()) && Boolean.TRUE.equals(request.getActiva())) {
-                alerta.setPrecioReferencia(alerta.getVuelo().getPrecioVuelo());
+                alerta.setPrecioReferencia(precioEfectivo(alerta.getVuelo()));
             }
             alerta.setActiva(request.getActiva());
         }
@@ -115,7 +116,7 @@ public class AlertaPrecioService {
         if (Boolean.TRUE.equals(activa)) {
             validarVueloMonitoreable(alerta.getVuelo());
             if (Boolean.FALSE.equals(alerta.getActiva())) {
-                alerta.setPrecioReferencia(alerta.getVuelo().getPrecioVuelo());
+                alerta.setPrecioReferencia(precioEfectivo(alerta.getVuelo()));
             }
         }
         alerta.setActiva(activa);
@@ -155,7 +156,10 @@ public class AlertaPrecioService {
             throw new IllegalArgumentException("El precio objetivo debe ser mayor a 0.");
         }
     }
-
+    private Double precioEfectivo(Vuelo v) {
+        if (v == null || v.getPrecioVuelo() == null) return null;
+        return descuentoVueloService.calcularPrecioEfectivo(v).doubleValue();
+    }
     private AlertaPrecioResponse toResponse(AlertaPrecio alerta) {
         Vuelo v = alerta.getVuelo();
         String origenCiudad = v.getAeropuertoOrigen() != null ? v.getAeropuertoOrigen().getCiudad() : "";
@@ -166,7 +170,7 @@ public class AlertaPrecioService {
                 ? origenCiudad + " (" + origenIata + ") → " + destinoCiudad + " (" + destinoIata + ")"
                 : "Vuelo #" + v.getId();
 
-        Double precioActual = v.getPrecioVuelo();
+        Double precioActual = precioEfectivo(v);
         Double precioRef = alerta.getPrecioReferencia();
         Double diferencia = (precioActual != null && precioRef != null)
                 ? Math.round((precioActual - precioRef) * 100.0) / 100.0

@@ -1,8 +1,10 @@
 package com.example.aereopuerto.Exceptions;
 
 import com.example.aereopuerto.dto.ErrorResponse;
+import jakarta.persistence.EntityNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -18,6 +20,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -50,7 +54,36 @@ public class GlobalExceptions {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> malformedJson(HttpMessageNotReadableException ex, HttpServletRequest request) {
-        return build(HttpStatus.BAD_REQUEST, "Formato de JSON inválido: " + ex.getMessage(), request);
+        log.warn("Solicitud mal formada en {}: {}", request != null ? request.getRequestURI() : "", ex.getMessage());
+        return build(HttpStatus.BAD_REQUEST,
+                "Los datos enviados tienen un formato inválido. Verificá los campos numéricos y fechas.", request);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> constraintViolation(ConstraintViolationException ex, HttpServletRequest request) {
+        String msg = ex.getConstraintViolations().stream()
+                .map(v -> v.getMessage())
+                .reduce((a, b) -> a + "; " + b)
+                .orElse("Algunos datos ingresados no son válidos.");
+        return build(HttpStatus.BAD_REQUEST, msg, request);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse> typeMismatch(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST,
+                "El parámetro '" + ex.getName() + "' tiene un formato inválido.", request);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> maxUploadSize(MaxUploadSizeExceededException ex, HttpServletRequest request) {
+        return build(HttpStatus.PAYLOAD_TOO_LARGE,
+                "El tamaño total de las imágenes supera el máximo permitido.", request);
+    }
+
+    @ExceptionHandler(EntityNotFoundException.class)
+    public ResponseEntity<ErrorResponse> entityNotFound(EntityNotFoundException ex, HttpServletRequest request) {
+        return build(HttpStatus.NOT_FOUND,
+                ex.getMessage() != null && !ex.getMessage().isBlank() ? ex.getMessage() : "Recurso no encontrado.", request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -128,6 +161,6 @@ public class GlobalExceptions {
             return null;
         }
         return build(HttpStatus.INTERNAL_SERVER_ERROR,
-                "Error interno del servidor: " + ex.getMessage(), request);
+                "Ocurrió un error inesperado al procesar la solicitud. Intentá nuevamente.", request);
     }
 }

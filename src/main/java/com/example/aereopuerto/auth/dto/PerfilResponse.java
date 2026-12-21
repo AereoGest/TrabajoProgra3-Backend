@@ -27,4 +27,5 @@ public class PerfilResponse {
     private Boolean totpEnabled;
     private Boolean isVerified;
     private String role;
+    private Boolean requiereAceptacionLegal;
 }

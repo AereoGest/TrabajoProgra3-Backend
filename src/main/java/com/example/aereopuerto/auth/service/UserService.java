@@ -4,13 +4,17 @@ import com.example.aereopuerto.Specifications.UserSpecification;
 import com.example.aereopuerto.auth.dto.ActualizarClienteAdminRequest;
 import com.example.aereopuerto.auth.dto.CompletarPerfilRequest;
 import com.example.aereopuerto.auth.dto.CrearClienteAdminRequest;
+import com.example.aereopuerto.auth.dto.ReglasDatosPersonales;
 import com.example.aereopuerto.auth.dto.UsuarioResponse;
 import com.example.aereopuerto.auth.entity.Role;
 import com.example.aereopuerto.auth.entity.User;
 import com.example.aereopuerto.auth.repository.UserRepository;
 import com.example.aereopuerto.model.Favorito;
 import com.example.aereopuerto.model.Persona;
+import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.model.enums.Identificador;
+import com.example.aereopuerto.repository.AceptacionLegalRepository;
+import com.example.aereopuerto.repository.AlertaPrecioRepository;
 import com.example.aereopuerto.repository.AsignacionRepository;
 import com.example.aereopuerto.repository.CarritoRepository;
 import com.example.aereopuerto.repository.FavoritoRepository;
@@ -38,6 +42,8 @@ public class UserService {
     private final AsignacionRepository asignacionRepository;
     private final CarritoRepository carritoRepository;
     private final FavoritoRepository favoritoRepository;
+    private final AlertaPrecioRepository alertaPrecioRepository;
+    private final AceptacionLegalRepository aceptacionLegalRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
 
@@ -174,11 +180,11 @@ public class UserService {
         user.setRole(request.getRole());
         user.setPerfilCompleto(true);
 
-        if (request.getPassword() != null && !request.getPassword().trim().isEmpty()) {
-            if (request.getPassword().trim().length() < 6) {
-                throw new IllegalArgumentException("La nueva contraseña debe tener al menos 6 caracteres");
+        if (request.getPassword() != null && !request.getPassword().isEmpty()) {
+            if (!ReglasDatosPersonales.passwordValida(request.getPassword())) {
+                throw new IllegalArgumentException(ReglasDatosPersonales.MENSAJE_PASSWORD);
             }
-            user.setPassword(passwordEncoder.encode(request.getPassword().trim()));
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
         }
 
         user = userRepository.save(user);
@@ -192,8 +198,11 @@ public class UserService {
         if (fechaNacimiento.isBefore(CompletarPerfilRequest.FECHA_NACIMIENTO_MINIMA)) {
             throw new IllegalArgumentException("La fecha de nacimiento no puede ser anterior al 01/01/1900");
         }
-        if (!fechaNacimiento.isBefore(LocalDate.now())) {
+        if (!fechaNacimiento.isBefore(ZonaHoraria.hoy())) {
             throw new IllegalArgumentException("La fecha de nacimiento debe ser anterior a hoy");
+        }
+        if (!ReglasDatosPersonales.esMayorDeEdad(fechaNacimiento)) {
+            throw new IllegalArgumentException("El usuario debe ser mayor de 18 años");
         }
     }
 
@@ -226,6 +235,17 @@ public class UserService {
             if (!favoritos.isEmpty()) {
                 favoritoRepository.deleteAll(favoritos);
             }
+
+            if (alertaPrecioRepository != null) {
+                var alertas = alertaPrecioRepository.findByPersonaIdOrderByFechaCreacionDesc(personaId);
+                if (!alertas.isEmpty()) {
+                    alertaPrecioRepository.deleteAll(alertas);
+                }
+            }
+        }
+
+        if (aceptacionLegalRepository != null && user.getId() != null) {
+            aceptacionLegalRepository.deleteByUsuarioId(user.getId());
         }
 
         userRepository.delete(user);

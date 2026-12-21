@@ -5,20 +5,23 @@ import lombok.Data;
 
 @Data
 public class RegisterRequest {
-   // @NotNull(message = "El id de cliente es obligatorio")
-    //private Integer clienteId;
 
-    @Email(message = "El email debe tener un formato válido")
     @NotBlank(message = "El email es obligatorio")
+    @Pattern(regexp = ReglasDatosPersonales.EMAIL, message = ReglasDatosPersonales.MENSAJE_EMAIL)
+    @Size(max = 150, message = "El email no puede superar los 150 caracteres")
     private String email;
-
-   // @NotBlank(message = "El teléfono es obligatorio")
-   // private String telefono;
 
     @NotBlank(message = "La contraseña es obligatoria")
     @Pattern(
-            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*[^a-zA-Z0-9]).{8,}$",
-            message = "La contraseña debe tener al menos 8 caracteres, una mayúscula, una minúscula y un carácter especial"
+            regexp = ReglasDatosPersonales.PASSWORD,
+            message = ReglasDatosPersonales.MENSAJE_PASSWORD
     )
     private String password;
+
+    /** Confirmación explícita de lectura y aceptación de términos y política de privacidad. */
+    private Boolean aceptoTerminos;
+
+    private Integer versionTerminos;
+
+    private Integer versionPrivacidad;
 }

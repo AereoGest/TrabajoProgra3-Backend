@@ -22,9 +22,9 @@ import java.util.regex.Pattern;
 public class AeropuertoService {
 
     private static final Pattern NOMBRE_VALIDO =
-            Pattern.compile("^(?=(?:.*[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ]){4,})[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ ]+$");
+            Pattern.compile("^(?=(?:.*[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ]){4,})[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ ]{4,150}$");
     private static final Pattern SOLO_LETRAS =
-            Pattern.compile("^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ ]+$");
+            Pattern.compile("^(?=(?:.*[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ]){2,})[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ .\\-']{2,100}$");
     private static final Pattern CODIGO_IATA =
             Pattern.compile("^[A-Za-z]{3}$");
 
@@ -84,19 +84,28 @@ public class AeropuertoService {
         String iata = dto.getCodigoIata().trim().toUpperCase();
         String ciudad = dto.getCiudad().trim();
 
+        String iataAnterior = a.getCodigoIata();
+        String ciudadAnterior = a.getCiudad();
+
         a.setNombre(dto.getNombre().trim());
         a.setCodigoIata(iata);
         a.setCiudad(ciudad);
         a.setPais(dto.getPais().trim());
 
+        boolean cambioUbicacion = !iata.equalsIgnoreCase(iataAnterior)
+                || !ciudad.equalsIgnoreCase(ciudadAnterior);
         if (dto.getLatitud() != null && dto.getLongitud() != null) {
             a.setLatitud(dto.getLatitud());
             a.setLongitud(dto.getLongitud());
-        } else if (a.getLatitud() == null || a.getLongitud() == null) {
-            CatalogoCoordenadasAeropuertos.buscarPorIataOCiudad(iata, ciudad).ifPresent(coords -> {
-                a.setLatitud(coords.latitud());
-                a.setLongitud(coords.longitud());
-            });
+        } else if (cambioUbicacion || a.getLatitud() == null || a.getLongitud() == null) {
+            var coordsOpt = CatalogoCoordenadasAeropuertos.buscarPorIataOCiudad(iata, ciudad);
+            if (coordsOpt.isPresent()) {
+                a.setLatitud(coordsOpt.get().latitud());
+                a.setLongitud(coordsOpt.get().longitud());
+            } else if (cambioUbicacion) {
+                a.setLatitud(null);
+                a.setLongitud(null);
+            }
         }
 
         return aeropuertoRepository.save(a);

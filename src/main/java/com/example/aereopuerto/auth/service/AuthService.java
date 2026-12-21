@@ -5,7 +5,9 @@ import com.example.aereopuerto.auth.entity.Role;
 import com.example.aereopuerto.auth.entity.User;
 import com.example.aereopuerto.auth.repository.UserRepository;
 import com.example.aereopuerto.model.Persona;
+import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.repository.PersonaRepository;
+import com.example.aereopuerto.service.DocumentoLegalService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -13,11 +15,14 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.security.SecureRandom;
 
 @Service
@@ -31,27 +36,35 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final EmailService emailService;
     private final TotpService totpService;
+    private final DocumentoLegalService documentoLegalService;
     private final SecureRandom secureRandom = new SecureRandom();
+    private final Map<String, Integer> intentosFallidos2fa = new ConcurrentHashMap<>();
+
+    private static final int MAX_INTENTOS_2FA = 5;
 
     public AuthResponse login(LoginRequest request) {
+        String emailNorm = ReglasDatosPersonales.normalizarEmail(request.getEmail());
         authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+                new UsernamePasswordAuthenticationToken(emailNorm, request.getPassword())
         );
 
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmail(emailNorm)
                 .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado"));
 
         boolean email2fa = Boolean.TRUE.equals(user.getTwoFactorEnabled());
         boolean totp2fa = Boolean.TRUE.equals(user.getTotpEnabled());
 
         if (email2fa || totp2fa) {
+            user.setTwoFactorCodeExpiry(LocalDateTime.now().plusMinutes(10));
             if (email2fa) {
                 String code = String.format("%06d", secureRandom.nextInt(1_000_000));
                 user.setTwoFactorCode(code);
-                user.setTwoFactorCodeExpiry(LocalDateTime.now().plusMinutes(10));
-                userRepository.save(user);
                 emailService.sendTwoFactorCode(user.getEmail(), code);
+            } else {
+                user.setTwoFactorCode(null);
             }
+            userRepository.save(user);
+            intentosFallidos2fa.remove(emailNorm);
 
             AuthResponse response = new AuthResponse();
             response.setRequires2fa(true);
@@ -64,8 +77,20 @@ public class AuthService {
         return buildAuthResponse(user, jwtService.generateToken(user, user.getId()));
     }
 
+    @Transactional
     public AuthResponse register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (request == null || !ReglasDatosPersonales.emailValido(request.getEmail())) {
+            throw new IllegalArgumentException(ReglasDatosPersonales.MENSAJE_EMAIL);
+        }
+        if (!ReglasDatosPersonales.passwordValida(request.getPassword())) {
+            throw new IllegalArgumentException(ReglasDatosPersonales.MENSAJE_PASSWORD);
+        }
+        if (Boolean.FALSE.equals(request.getAceptoTerminos())) {
+            throw new IllegalArgumentException("Debés leer y aceptar los términos, condiciones y políticas de privacidad.");
+        }
+
+        String emailNorm = ReglasDatosPersonales.normalizarEmail(request.getEmail());
+        if (userRepository.existsByEmail(emailNorm)) {
             throw new IllegalArgumentException("El email ya está registrado");
         }
 
@@ -82,7 +107,7 @@ public class AuthService {
 
         User user = User.builder()
                 .persona(persona)
-                .email(request.getEmail())
+                .email(emailNorm)
                 .telefono("Pendiente")
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(Role.ROLE_INCOMPLETO)
@@ -92,7 +117,11 @@ public class AuthService {
                 .twoFactorEnabled(false)
                 .build();
 
-        userRepository.save(user);
+        user = userRepository.save(user);
+
+        if (documentoLegalService != null) {
+            documentoLegalService.registrarAceptacion(user, request.getVersionTerminos(), request.getVersionPrivacidad());
+        }
 
         emailService.sendVerificationEmail(user.getEmail(), verificationToken);
 
@@ -104,6 +133,8 @@ public class AuthService {
         User user = obtenerUsuarioActual();
 
         Persona persona = user.getPersona();
+        boolean requiereLegal = documentoLegalService != null
+                && !documentoLegalService.evaluarEstado(user).isAlDia();
 
         return PerfilResponse.builder()
                 .personaId(persona.getId())
@@ -119,6 +150,7 @@ public class AuthService {
                 .totpEnabled(user.getTotpEnabled())
                 .isVerified(user.getIsVerified())
                 .role(user.getRole().name())
+                .requiereAceptacionLegal(requiereLegal)
                 .build();
     }
 
@@ -174,20 +206,22 @@ public class AuthService {
 
         Persona persona = user.getPersona();
 
-        personaRepository.findByNumeroIdentificador(request.getNumeroIdentificador())
+        String docNormalizado = ReglasDatosPersonales.normalizarDocumentoEstricto(
+                request.getIdentificador(), request.getNumeroIdentificador());
+        personaRepository.findByNumeroIdentificador(docNormalizado)
                 .ifPresent(existing -> {
                     if (!existing.getId().equals(persona.getId())) {
                         throw new IllegalArgumentException("El número de documento ya está registrado por otro usuario.");
                     }
                 });
 
-        persona.setNombre(request.getNombre());
-        persona.setApellido(request.getApellido());
-        persona.setNumeroIdentificador(request.getNumeroIdentificador());
+        persona.setNombre(request.getNombre().trim());
+        persona.setApellido(request.getApellido().trim());
+        persona.setNumeroIdentificador(docNormalizado);
         persona.setIdentificador(request.getIdentificador());
         persona.setSexo(request.getSexo());
         persona.setFechaNacimiento(request.getFechaNacimiento());
-        user.setTelefono(request.getTelefono());
+        user.setTelefono(request.getTelefono().trim());
 
         user.setPerfilCompleto(true);
         if (user.getRole() == Role.ROLE_INCOMPLETO) {
@@ -201,7 +235,8 @@ public class AuthService {
     }
 
     private void validarPerfilRequest(CompletarPerfilRequest request) {
-        if (request.getNombre() == null || request.getNombre().isBlank() ||
+        if (request == null ||
+                request.getNombre() == null || request.getNombre().isBlank() ||
                 request.getApellido() == null || request.getApellido().isBlank() ||
                 request.getNumeroIdentificador() == null || request.getNumeroIdentificador().isBlank() ||
                 request.getIdentificador() == null ||
@@ -213,20 +248,35 @@ public class AuthService {
                     "Todos los campos son obligatorios"
             );
         }
+        if (!ReglasDatosPersonales.nombreValido(request.getNombre())) {
+            throw new IllegalArgumentException("Nombre inválido: " + ReglasDatosPersonales.MENSAJE_NOMBRE);
+        }
+        if (!ReglasDatosPersonales.nombreValido(request.getApellido())) {
+            throw new IllegalArgumentException("Apellido inválido: " + ReglasDatosPersonales.MENSAJE_NOMBRE);
+        }
+        if (!ReglasDatosPersonales.documentoValido(request.getIdentificador(), request.getNumeroIdentificador())) {
+            throw new IllegalArgumentException("El número de documento no es válido para el tipo seleccionado.");
+        }
+        if (!ReglasDatosPersonales.telefonoValido(request.getTelefono())) {
+            throw new IllegalArgumentException(ReglasDatosPersonales.MENSAJE_TELEFONO);
+        }
         if (request.getFechaNacimiento().isBefore(CompletarPerfilRequest.FECHA_NACIMIENTO_MINIMA)) {
             throw new IllegalArgumentException("La fecha de nacimiento no puede ser anterior al 01/01/1900.");
         }
-        if (!request.getFechaNacimiento().isBefore(LocalDate.now())) {
+        if (!request.getFechaNacimiento().isBefore(ZonaHoraria.hoy())) {
             throw new IllegalArgumentException("La fecha de nacimiento debe ser anterior a la fecha actual.");
+        }
+        if (!ReglasDatosPersonales.esMayorDeEdad(request.getFechaNacimiento())) {
+            throw new IllegalArgumentException("Debés ser mayor de 18 años para registrar tu perfil.");
         }
     }
 
     public AuthResponse verifyEmail(String token) {
         if (token == null || token.trim().isEmpty()) {
-            throw new IllegalArgumentException("Token de verificación inválido o ausente");
+            throw new IllegalArgumentException("El enlace de verificación es inválido o está incompleto.");
         }
         User user = userRepository.findByVerificationToken(token.trim())
-                .orElseThrow(() -> new IllegalArgumentException("Token inválido"));
+                .orElseThrow(() -> new IllegalArgumentException("El enlace de verificación es inválido o ya fue utilizado."));
 
         user.setIsVerified(true);
         user.setVerificationToken(null);
@@ -236,34 +286,48 @@ public class AuthService {
     }
 
     public AuthResponse verify2fa(Verify2FARequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado"));
+        String emailNorm = ReglasDatosPersonales.normalizarEmail(request.getEmail());
+        User user = userRepository.findByEmail(emailNorm)
+                .orElseThrow(() -> new IllegalArgumentException("Código de verificación incorrecto o expirado"));
+
+        int intentos = intentosFallidos2fa.getOrDefault(emailNorm, 0);
+        if (intentos >= MAX_INTENTOS_2FA) {
+            throw new IllegalArgumentException("Demasiados intentos fallidos. Iniciá sesión nuevamente.");
+        }
+
+        // Exige una sesión de desafío activa iniciada tras validar la contraseña en login()
+        if (user.getTwoFactorCodeExpiry() != null && user.getTwoFactorCodeExpiry().isBefore(LocalDateTime.now())) {
+            throw new IllegalArgumentException("El código de verificación ha expirado. Iniciá sesión nuevamente.");
+        }
 
         String inputCode = request.getCode() != null ? request.getCode().trim() : "";
         boolean verified = false;
 
-        // Validar TOTP si está activado
+        // Validar autenticador móvil si está activado
         if (Boolean.TRUE.equals(user.getTotpEnabled()) && user.getTotpSecret() != null) {
             if (totpService.verifyCode(user.getTotpSecret(), inputCode)) {
                 verified = true;
             }
         }
 
-        // Si no se validó por TOTP, verificar si coincide con el código de email generado
+        // Si no se validó por autenticador móvil, verificar el código de email generado
         if (!verified && user.getTwoFactorCode() != null) {
             if (user.getTwoFactorCodeExpiry() != null
                     && !user.getTwoFactorCodeExpiry().isBefore(LocalDateTime.now())
                     && inputCode.equals(user.getTwoFactorCode().trim())) {
                 verified = true;
-                user.setTwoFactorCode(null);
-                user.setTwoFactorCodeExpiry(null);
-                userRepository.save(user);
             }
         }
 
         if (!verified) {
-            throw new IllegalArgumentException("Código de autenticación incorrecto o expirado");
+            intentosFallidos2fa.put(emailNorm, intentos + 1);
+            throw new IllegalArgumentException("Código de verificación incorrecto o expirado");
         }
+
+        intentosFallidos2fa.remove(emailNorm);
+        user.setTwoFactorCode(null);
+        user.setTwoFactorCodeExpiry(null);
+        userRepository.save(user);
 
         return buildAuthResponse(user, jwtService.generateToken(user, user.getId()));
     }
@@ -317,12 +381,13 @@ public class AuthService {
                 targetEmail = auth.getName();
             }
         }
-        if (targetEmail == null || targetEmail.isBlank()) {
-            throw new IllegalArgumentException("El correo electrónico es obligatorio");
+        if (targetEmail == null || targetEmail.isBlank() || !ReglasDatosPersonales.emailValido(targetEmail)) {
+            throw new IllegalArgumentException(ReglasDatosPersonales.MENSAJE_EMAIL);
         }
 
-        User user = userRepository.findByEmail(targetEmail.trim())
-                .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado"));
+        String emailNorm = ReglasDatosPersonales.normalizarEmail(targetEmail);
+        User user = userRepository.findByEmail(emailNorm)
+                .orElseThrow(() -> new IllegalArgumentException("No pudimos procesar la solicitud para ese correo."));
 
         if (Boolean.TRUE.equals(user.getIsVerified())) {
             throw new IllegalArgumentException("La cuenta ya se encuentra verificada.");
@@ -334,7 +399,11 @@ public class AuthService {
     }
 
     public void forgotPassword(ForgotPasswordRequest request) {
-        userRepository.findByEmail(request.getEmail()).ifPresent(user -> {
+        if (request == null || !ReglasDatosPersonales.emailValido(request.getEmail())) {
+            throw new IllegalArgumentException(ReglasDatosPersonales.MENSAJE_EMAIL);
+        }
+        String emailNorm = ReglasDatosPersonales.normalizarEmail(request.getEmail());
+        userRepository.findByEmail(emailNorm).ifPresent(user -> {
             String resetToken = UUID.randomUUID().toString();
             user.setResetToken(resetToken);
             user.setResetTokenExpiry(LocalDateTime.now().plusHours(1));
@@ -346,16 +415,16 @@ public class AuthService {
 
     public void resetPassword(ResetPasswordRequest request) {
         if (request == null || request.getToken() == null || request.getToken().trim().isEmpty()) {
-            throw new IllegalArgumentException("Token de restablecimiento inválido o ausente");
+            throw new IllegalArgumentException("El enlace de restablecimiento es inválido o está incompleto.");
         }
-        if (request.getNewPassword() == null || request.getNewPassword().length() < 8) {
-            throw new IllegalArgumentException("La contraseña debe tener al menos 8 caracteres");
+        if (!ReglasDatosPersonales.passwordValida(request.getNewPassword())) {
+            throw new IllegalArgumentException(ReglasDatosPersonales.MENSAJE_PASSWORD);
         }
         User user = userRepository.findByResetToken(request.getToken().trim())
-                .orElseThrow(() -> new IllegalArgumentException("Token inválido o expirado"));
+                .orElseThrow(() -> new IllegalArgumentException("El enlace de restablecimiento es inválido o expiró."));
 
         if (user.getResetTokenExpiry() == null || user.getResetTokenExpiry().isBefore(LocalDateTime.now())) {
-            throw new IllegalArgumentException("El token ha expirado. Solicita un nuevo restablecimiento.");
+            throw new IllegalArgumentException("El enlace de restablecimiento expiró. Solicitá uno nuevo.");
         }
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));

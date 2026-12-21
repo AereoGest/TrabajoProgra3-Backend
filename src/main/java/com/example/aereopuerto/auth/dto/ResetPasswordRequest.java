@@ -2,7 +2,6 @@ package com.example.aereopuerto.auth.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -13,13 +12,13 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class ResetPasswordRequest {
-    @NotBlank
+    @NotBlank(message = "El enlace de restablecimiento es inválido o está incompleto.")
     private String token;
 
-    @NotBlank
+    @NotBlank(message = "La nueva contraseña es obligatoria")
     @Pattern(
-            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*[^a-zA-Z0-9]).{8,}$",
-            message = "La contraseña debe tener al menos 8 caracteres, una mayúscula, una minúscula y un carácter especial"
+            regexp = ReglasDatosPersonales.PASSWORD,
+            message = ReglasDatosPersonales.MENSAJE_PASSWORD
     )
     private String newPassword;
 }

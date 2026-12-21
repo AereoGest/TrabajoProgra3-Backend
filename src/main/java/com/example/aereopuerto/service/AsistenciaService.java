@@ -35,19 +35,39 @@ public class AsistenciaService {
     @CachePut(value = "asistenciaAlViajero", key = "#result.id")
     @CacheEvict(value = "asistenciasAlViajero", key = "'todos'")
     public AsistenciaAlViajero crearAsistencia(AsistenciaAlViajero asistenciaAlViajero) {
+        validarAsistencia(asistenciaAlViajero);
+        asistenciaAlViajero.setId(null);
+        asistenciaAlViajero.setNombrePlan(asistenciaAlViajero.getNombrePlan().trim());
+        asistenciaAlViajero.setDescripcion(asistenciaAlViajero.getDescripcion().trim());
         return asistenciaRepository.save(asistenciaAlViajero);
     }
 
     @CachePut(value = "asistenciaAlViajero", key = "#result.id")
     @CacheEvict(value = "asistenciasAlViajero", key = "'todos'")
     public AsistenciaAlViajero actualizarAsistencia(Integer id, AsistenciaAlViajero asistenciaAlViajero) {
-
-        AsistenciaAlViajero asistencia = asistenciaRepository.findById(id) .orElseThrow(() -> new AsistenciaInvalidaException("Asistencia al viajero no encontrada. ID: " + id));
-        asistencia.setDescripcion(asistenciaAlViajero.getDescripcion());
-        asistencia.setNombrePlan(asistenciaAlViajero.getNombrePlan());
+        validarAsistencia(asistenciaAlViajero);
+        AsistenciaAlViajero asistencia = asistenciaRepository.findById(id)
+                .orElseThrow(() -> new AsistenciaInvalidaException("Asistencia al viajero no encontrada. ID: " + id));
+        asistencia.setDescripcion(asistenciaAlViajero.getDescripcion().trim());
+        asistencia.setNombrePlan(asistenciaAlViajero.getNombrePlan().trim());
         asistencia.setPrecio(asistenciaAlViajero.getPrecio());
 
         return asistenciaRepository.save(asistencia);
+    }
+
+    private static void validarAsistencia(AsistenciaAlViajero a) {
+        if (a == null || a.getNombrePlan() == null || a.getNombrePlan().trim().length() < 3
+                || a.getNombrePlan().trim().length() > 120) {
+            throw new IllegalArgumentException("El nombre del plan debe tener entre 3 y 120 caracteres.");
+        }
+        if (a.getDescripcion() == null || a.getDescripcion().trim().length() < 10
+                || a.getDescripcion().trim().length() > 1000) {
+            throw new IllegalArgumentException("La descripción del plan debe tener entre 10 y 1000 caracteres.");
+        }
+        if (a.getPrecio() == null || a.getPrecio().isNaN() || a.getPrecio().isInfinite()
+                || a.getPrecio() < 0.0 || a.getPrecio() > 10_000_000.0) {
+            throw new IllegalArgumentException("El precio de la asistencia debe ser un monto válido mayor o igual a 0.");
+        }
     }
 
 

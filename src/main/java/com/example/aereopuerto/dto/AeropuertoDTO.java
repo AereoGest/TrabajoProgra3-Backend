@@ -4,14 +4,16 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
 public class AeropuertoDTO {
 
     @NotBlank(message = "El nombre es obligatorio.")
+    @Size(min = 4, max = 150, message = "El nombre debe tener entre 4 y 150 caracteres.")
     @Pattern(
-            regexp = "^(?=(?:.*[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ]){4,})[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ ]+$",
+            regexp = "^(?=(?:.*[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ]){4,})[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ ]+$",
             message = "El nombre solo puede contener letras y espacios, con al menos 4 letras."
     )
     private String nombre;
@@ -21,11 +23,19 @@ public class AeropuertoDTO {
     private String codigoIata;
 
     @NotBlank(message = "La ciudad es obligatoria.")
-    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ ]+$", message = "La ciudad solo puede contener letras y espacios.")
+    @Size(min = 2, max = 100, message = "La ciudad debe tener entre 2 y 100 caracteres.")
+    @Pattern(
+            regexp = "^(?=(?:.*[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ]){2,})[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ .\\-']+$",
+            message = "La ciudad debe contener al menos 2 letras y solo caracteres válidos."
+    )
     private String ciudad;
 
     @NotBlank(message = "El país es obligatorio.")
-    @Pattern(regexp = "^[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ ]+$", message = "El país solo puede contener letras y espacios.")
+    @Size(min = 2, max = 100, message = "El país debe tener entre 2 y 100 caracteres.")
+    @Pattern(
+            regexp = "^(?=(?:.*[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ]){2,})[a-zA-ZáéíóúÁÉÍÓÚüÜïÏñÑ .\\-']+$",
+            message = "El país debe contener al menos 2 letras y solo caracteres válidos."
+    )
     private String pais;
 
     @DecimalMin(value = "-90.0", message = "La latitud debe estar entre -90 y 90.")

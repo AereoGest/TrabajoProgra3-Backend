@@ -25,24 +25,24 @@ import java.time.LocalDate;
 public class ActualizarClienteAdminRequest {
 
     @NotBlank(message = "El nombre es obligatorio")
-    @Size(max = 100, message = "El nombre no puede superar los 100 caracteres")
-    @Pattern(regexp = ReglasDatosPersonales.SOLO_LETRAS, message = "El nombre solo puede contener letras y espacios")
+    @Size(min = 2, max = 100, message = "El nombre debe tener entre 2 y 100 caracteres")
+    @Pattern(regexp = ReglasDatosPersonales.SOLO_LETRAS, message = ReglasDatosPersonales.MENSAJE_NOMBRE)
     private String nombre;
 
     @NotBlank(message = "El apellido es obligatorio")
-    @Size(max = 100, message = "El apellido no puede superar los 100 caracteres")
-    @Pattern(regexp = ReglasDatosPersonales.SOLO_LETRAS, message = "El apellido solo puede contener letras y espacios")
+    @Size(min = 2, max = 100, message = "El apellido debe tener entre 2 y 100 caracteres")
+    @Pattern(regexp = ReglasDatosPersonales.SOLO_LETRAS, message = ReglasDatosPersonales.MENSAJE_NOMBRE)
     private String apellido;
 
     @NotNull(message = "El tipo de identificación es obligatorio")
     private Identificador identificador;
 
     @NotBlank(message = "El número de documento es obligatorio")
-    @Size(max = 50, message = "El documento no puede superar los 50 caracteres")
+    @Size(max = 20, message = "El documento no puede superar los 20 caracteres")
     private String numeroIdentificador;
 
     @JsonIgnore
-    @AssertTrue(message = "El DNI debe tener 7 u 8 números y el pasaporte entre 6 y 20 letras mayúsculas o números")
+    @AssertTrue(message = "El DNI debe tener 7 u 8 dígitos válidos y el pasaporte entre 6 y 9 caracteres alfanuméricos")
     public boolean isDocumentoValido() {
         return ReglasDatosPersonales.documentoValido(identificador, numeroIdentificador);
     }
@@ -57,19 +57,26 @@ public class ActualizarClienteAdminRequest {
         return fechaNacimiento == null || !fechaNacimiento.isBefore(CompletarPerfilRequest.FECHA_NACIMIENTO_MINIMA);
     }
 
+    @JsonIgnore
+    @AssertTrue(message = "El cliente debe ser mayor de 18 años")
+    public boolean isMayorDeEdad() {
+        return fechaNacimiento == null || ReglasDatosPersonales.esMayorDeEdad(fechaNacimiento);
+    }
+
     @NotNull(message = "El sexo es obligatorio")
     private Sexo sexo;
 
     @NotBlank(message = "El email es obligatorio")
-    @Email(message = "El formato de email es inválido")
+    @Pattern(regexp = ReglasDatosPersonales.EMAIL, message = ReglasDatosPersonales.MENSAJE_EMAIL)
+    @Size(max = 150, message = "El email no puede superar los 150 caracteres")
     private String email;
 
     @NotBlank(message = "El teléfono es obligatorio")
-    @Pattern(regexp = ReglasDatosPersonales.TELEFONO, message = "Ingrese un número de teléfono válido (10 dígitos, sin símbolos)")
+    @Pattern(regexp = ReglasDatosPersonales.TELEFONO, message = ReglasDatosPersonales.MENSAJE_TELEFONO)
     private String telefono;
 
-    // Opcional: si viene, tiene que cumplir la misma regla que en el registro
-    @Pattern(regexp = ReglasDatosPersonales.PASSWORD, message = ReglasDatosPersonales.MENSAJE_PASSWORD)
+    // Opcional: si viene, tiene que cumplir la misma regla que en el registro (permite vacío o null)
+    @Pattern(regexp = "^$|" + ReglasDatosPersonales.PASSWORD, message = ReglasDatosPersonales.MENSAJE_PASSWORD)
     private String password;
 
     @NotNull(message = "El rol es obligatorio")

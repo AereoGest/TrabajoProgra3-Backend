@@ -34,7 +34,7 @@ public class AvionService {
 
     /** Límite razonable: el avión comercial más grande (A380) admite ~850 pasajeros. */
     static final int MAX_CAPACIDAD_PASAJEROS = 900;
-    static final int MIN_CAPACIDAD_PASAJEROS = 4;
+    static final int MIN_CAPACIDAD_PASAJEROS = 1;
     static final int MAX_LARGO_MODELO = 100;
     static final String PATRON_IDENTIFICADOR = "^LV-(A\\d+|[A-Z]{3})$";
 
@@ -199,27 +199,42 @@ public class AvionService {
         }
     }
 
+    private static final double MIN_CAPACIDAD_BODEGA_KG = 1.0;
+    private static final double MAX_CAPACIDAD_BODEGA_KG = 500_000.0;
+    private static final String PATRON_MODELO = "^(?=(?:.*[\\p{L}\\d]){2,})[\\p{L}\\d .\\-/'()]{2,100}$";
+
     private void cargarDatos(Avion avion, AvionDTO dto) {
         avion.setIdentificador(dto.getIdentificador().trim().toUpperCase());
         avion.setModelo(dto.getModelo().trim().replaceAll("\\s+", " "));
         avion.setCapacidadPasajeros(dto.getCapacidadPasajeros());
-        avion.setCapacidadBodega(dto.getCapacidadBodega());
+        Double bodega = dto.getCapacidadBodega();
+        if (bodega != null && !bodega.isNaN() && !bodega.isInfinite()) {
+            bodega = java.math.BigDecimal.valueOf(bodega)
+                    .setScale(2, java.math.RoundingMode.HALF_UP)
+                    .doubleValue();
+        }
+        avion.setCapacidadBodega(bodega);
     }
 
     private void validarAvion(Avion avion) {
-        if (avion.getCapacidadPasajeros() == null || avion.getCapacidadPasajeros() <= 0) {
-            throw new AvionInvalidoException("La capacidad de pasajeros debe ser mayor a 0.");
+        if (avion.getCapacidadPasajeros() == null || avion.getCapacidadPasajeros() < MIN_CAPACIDAD_PASAJEROS) {
+            throw new AvionInvalidoException(
+                    "La capacidad de pasajeros debe ser un número entero mayor a 0.");
         }
         if (avion.getCapacidadPasajeros() > MAX_CAPACIDAD_PASAJEROS) {
             throw new AvionInvalidoException(
                     "La capacidad de pasajeros no puede superar " + MAX_CAPACIDAD_PASAJEROS + ".");
         }
-        if (avion.getCapacidadPasajeros() < MIN_CAPACIDAD_PASAJEROS || avion.getCapacidadPasajeros() % 2 != 0) {
+        if (avion.getCapacidadBodega() == null
+                || avion.getCapacidadBodega().isNaN()
+                || avion.getCapacidadBodega().isInfinite()
+                || avion.getCapacidadBodega() < MIN_CAPACIDAD_BODEGA_KG) {
             throw new AvionInvalidoException(
-                    "La capacidad de pasajeros debe ser un número par, mínimo " + MIN_CAPACIDAD_PASAJEROS + ".");
+                    "La capacidad de bodega debe ser un número válido de al menos 1 kg (hasta 2 decimales).");
         }
-        if (avion.getCapacidadBodega() == null || avion.getCapacidadBodega() <= 0) {
-            throw new AvionInvalidoException("La capacidad de bodega debe ser mayor a 0.");
+        if (avion.getCapacidadBodega() > MAX_CAPACIDAD_BODEGA_KG) {
+            throw new AvionInvalidoException(
+                    "La capacidad de bodega no puede superar los 500.000 kg.");
         }
 
         if (avion.getModelo() == null || avion.getModelo().isBlank()) {
@@ -228,6 +243,10 @@ public class AvionService {
         if (avion.getModelo().length() > MAX_LARGO_MODELO) {
             throw new AvionInvalidoException(
                     "El modelo no puede superar los " + MAX_LARGO_MODELO + " caracteres.");
+        }
+        if (!avion.getModelo().matches(PATRON_MODELO)) {
+            throw new AvionInvalidoException(
+                    "El modelo del avión debe incluir al menos 2 caracteres alfanuméricos válidos (no puede ser solo símbolos o guiones).");
         }
 
         // Formato de matrícula: argentina (LV- + 3 letras, ej. LV-KFX) o interna (LV-A + números, ej. LV-A25)

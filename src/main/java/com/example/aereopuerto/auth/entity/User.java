@@ -1,11 +1,13 @@
 package com.example.aereopuerto.auth.entity;
 
 import com.example.aereopuerto.model.Persona;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -37,6 +39,8 @@ public class User implements UserDetails {
     @Column(nullable = false)
     private String telefono;
 
+    @JsonIgnore
+    @ToString.Exclude
     @Column(nullable = false)
     private String password;
 
@@ -47,9 +51,13 @@ public class User implements UserDetails {
     @Builder.Default
     private Boolean isVerified = false;
 
+    @JsonIgnore
+    @ToString.Exclude
     @Column(unique = true)
     private String verificationToken;
 
+    @JsonIgnore
+    @ToString.Exclude
     @Column(unique = true)
     private String resetToken;
 
@@ -59,6 +67,8 @@ public class User implements UserDetails {
     @Builder.Default
     private Boolean twoFactorEnabled = false;
 
+    @JsonIgnore
+    @ToString.Exclude
     private String twoFactorCode;
 
     private LocalDateTime twoFactorCodeExpiry;
@@ -67,6 +77,8 @@ public class User implements UserDetails {
     @Builder.Default
     private Boolean totpEnabled = false;
 
+    @JsonIgnore
+    @ToString.Exclude
     @Column(name = "totp_secret")
     private String totpSecret;
 

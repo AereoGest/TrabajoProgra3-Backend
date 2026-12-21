@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -48,7 +49,7 @@ public class AvionController {
                         @ApiResponse(responseCode = "400", description = "Datos inválidos o identificador repetido")
         })
         @PostMapping
-        public ResponseEntity<Avion> crearAvion(@RequestBody AvionDTO avion) {
+        public ResponseEntity<Avion> crearAvion(@Valid @RequestBody AvionDTO avion) {
                 Avion nuevo = avionService.crearAvion(avion);
                 return ResponseEntity.status(HttpStatus.CREATED).body(nuevo);
         }
@@ -61,7 +62,7 @@ public class AvionController {
                         @ApiResponse(responseCode = "404", description = "Avión no encontrado")
         })
         @PutMapping("/{id}")
-        public ResponseEntity<Avion> actualizarAvion(@PathVariable Integer id, @RequestBody AvionDTO avion) {
+        public ResponseEntity<Avion> actualizarAvion(@PathVariable Integer id, @Valid @RequestBody AvionDTO avion) {
                 return ResponseEntity.ok(avionService.actualizarAvion(id, avion));
         }
 

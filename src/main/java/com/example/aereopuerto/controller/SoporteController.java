@@ -4,8 +4,12 @@ import com.example.aereopuerto.dto.CambiarEstadoConversacionRequest;
 import com.example.aereopuerto.dto.ConversacionSoporteDetalleResponse;
 import com.example.aereopuerto.dto.ConversacionSoporteResumenResponse;
 import com.example.aereopuerto.dto.CrearConversacionSoporteRequest;
+import com.example.aereopuerto.dto.DocumentoLegalRequest;
+import com.example.aereopuerto.dto.DocumentoLegalResponse;
 import com.example.aereopuerto.dto.EnviarMensajeSoporteRequest;
 import com.example.aereopuerto.dto.MensajeSoporteResponse;
+import com.example.aereopuerto.dto.OpenRouterApiKeyRequest;
+import com.example.aereopuerto.dto.OpenRouterApiKeyResponse;
 import com.example.aereopuerto.dto.SoporteConocimientoRequest;
 import com.example.aereopuerto.dto.SoporteConocimientoResponse;
 import com.example.aereopuerto.dto.SoporteFaqRequest;
@@ -13,6 +17,9 @@ import com.example.aereopuerto.dto.SoporteFaqResponse;
 import com.example.aereopuerto.dto.SoporteIaChatRequest;
 import com.example.aereopuerto.dto.SoporteIaChatResponse;
 import com.example.aereopuerto.model.enums.EstadoConversacionSoporte;
+import com.example.aereopuerto.model.enums.TipoDocumentoLegal;
+import com.example.aereopuerto.service.DocumentoLegalService;
+import com.example.aereopuerto.service.OpenRouterKeyService;
 import com.example.aereopuerto.service.SoporteChatService;
 import com.example.aereopuerto.service.SoporteFaqService;
 import com.example.aereopuerto.service.SoporteIaService;
@@ -32,12 +39,14 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/soporte")
 @RequiredArgsConstructor
-@Tag(name = "Soporte", description = "Preguntas frecuentes administrables, asistente automático con IA (OpenRouter) y chat de soporte con personal autorizado")
+@Tag(name = "Soporte", description = "Preguntas frecuentes administrables, asistente automático con IA y chat de soporte con personal autorizado")
 public class SoporteController {
 
     private final SoporteFaqService faqService;
     private final SoporteChatService chatService;
     private final SoporteIaService iaService;
+    private final OpenRouterKeyService openRouterKeyService;
+    private final DocumentoLegalService documentoLegalService;
 
     // ───────────────────────── Público: FAQs activas & Asistente IA ─────────────────────────
 
@@ -202,5 +211,68 @@ public class SoporteController {
     public ResponseEntity<Void> eliminarConocimiento(@PathVariable Integer id) {
         faqService.eliminarConocimiento(id);
         return ResponseEntity.noContent().build();
+    }
+
+    // ───────────────────────── Admin (ADMIN): Gestión de API Keys de IA ─────────────────────────
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Listar claves configuradas del asistente IA (enmascaradas)")
+    @GetMapping("/admin/ia-keys")
+    public ResponseEntity<List<OpenRouterApiKeyResponse>> listarClavesIa() {
+        return ResponseEntity.ok(openRouterKeyService.listarTodas());
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Registrar una nueva API Key del asistente IA")
+    @PostMapping("/admin/ia-keys")
+    public ResponseEntity<OpenRouterApiKeyResponse> crearClaveIa(@RequestBody OpenRouterApiKeyRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(openRouterKeyService.crear(request));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Actualizar etiqueta, prioridad, estado o rotar el valor de una API Key")
+    @PutMapping("/admin/ia-keys/{id}")
+    public ResponseEntity<OpenRouterApiKeyResponse> actualizarClaveIa(
+            @PathVariable Integer id,
+            @RequestBody OpenRouterApiKeyRequest request) {
+        return ResponseEntity.ok(openRouterKeyService.actualizar(id, request));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Activar o desactivar individualmente una API Key")
+    @PatchMapping("/admin/ia-keys/{id}/estado")
+    public ResponseEntity<OpenRouterApiKeyResponse> cambiarEstadoClaveIa(
+            @PathVariable Integer id,
+            @RequestBody java.util.Map<String, Boolean> body) {
+        Boolean activa = body != null ? body.get("activa") : null;
+        return ResponseEntity.ok(openRouterKeyService.cambiarEstadoActiva(id, activa));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Eliminar una API Key configurada")
+    @DeleteMapping("/admin/ia-keys/{id}")
+    public ResponseEntity<Void> eliminarClaveIa(@PathVariable Integer id) {
+        openRouterKeyService.eliminar(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    // ───────────────────────── Admin (ADMIN): Términos, Condiciones y Privacidad ─────────────────────────
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Listar documentos legales vigentes e historial de versiones")
+    @GetMapping("/admin/legal")
+    public ResponseEntity<List<DocumentoLegalResponse>> listarDocumentosLegales() {
+        return ResponseEntity.ok(documentoLegalService.listarHistorialAdmin());
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Publicar una nueva versión de Términos y Condiciones o Política de Privacidad")
+    @PutMapping("/admin/legal/{tipo}")
+    public ResponseEntity<DocumentoLegalResponse> publicarDocumentoLegal(
+            @PathVariable TipoDocumentoLegal tipo,
+            @RequestBody DocumentoLegalRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(documentoLegalService.publicarNuevaVersion(
+                tipo, request, authentication != null ? authentication.getName() : "admin"));
     }
 }

@@ -136,20 +136,32 @@ public class SoporteFaqService {
         if (req == null) {
             throw new IllegalArgumentException("Los datos de la pregunta frecuente son obligatorios.");
         }
-        if (req.getPregunta() == null || req.getPregunta().trim().isEmpty()) {
+        String pregunta = req.getPregunta() != null ? req.getPregunta().trim() : "";
+        if (pregunta.isEmpty()) {
             throw new IllegalArgumentException("La pregunta es obligatoria.");
         }
-        if (req.getPregunta().trim().length() > 500) {
-            throw new IllegalArgumentException("La pregunta no puede superar los 500 caracteres.");
+        if (pregunta.length() < 5 || pregunta.length() > 500) {
+            throw new IllegalArgumentException("La pregunta debe tener entre 5 y 500 caracteres.");
         }
-        if (req.getRespuesta() == null || req.getRespuesta().trim().isEmpty()) {
+        String respuesta = req.getRespuesta() != null ? req.getRespuesta().trim() : "";
+        if (respuesta.isEmpty()) {
             throw new IllegalArgumentException("La respuesta es obligatoria.");
         }
-        if (req.getCategoria() == null || req.getCategoria().trim().isEmpty()) {
+        if (respuesta.length() < 10 || respuesta.length() > 4000) {
+            throw new IllegalArgumentException("La respuesta debe tener entre 10 y 4000 caracteres.");
+        }
+        String categoria = req.getCategoria() != null ? req.getCategoria().trim() : "";
+        if (categoria.isEmpty()) {
             throw new IllegalArgumentException("La categoría es obligatoria.");
         }
-        if (req.getCategoria().trim().length() > 100) {
-            throw new IllegalArgumentException("La categoría no puede superar los 100 caracteres.");
+        if (categoria.length() < 2 || categoria.length() > 100) {
+            throw new IllegalArgumentException("La categoría debe tener entre 2 y 100 caracteres.");
+        }
+        if (req.getPalabrasClave() != null && req.getPalabrasClave().trim().length() > 500) {
+            throw new IllegalArgumentException("Las palabras clave no pueden superar los 500 caracteres.");
+        }
+        if (req.getOrden() != null && req.getOrden() < 0) {
+            throw new IllegalArgumentException("El orden de visualización debe ser un número entero mayor o igual a 0.");
         }
     }
 
@@ -157,14 +169,19 @@ public class SoporteFaqService {
         if (req == null) {
             throw new IllegalArgumentException("Los datos del conocimiento son obligatorios.");
         }
-        if (req.getTitulo() == null || req.getTitulo().trim().isEmpty()) {
+        String titulo = req.getTitulo() != null ? req.getTitulo().trim() : "";
+        if (titulo.isEmpty()) {
             throw new IllegalArgumentException("El título es obligatorio.");
         }
-        if (req.getTitulo().trim().length() > 200) {
-            throw new IllegalArgumentException("El título no puede superar los 200 caracteres.");
+        if (titulo.length() < 3 || titulo.length() > 200) {
+            throw new IllegalArgumentException("El título debe tener entre 3 y 200 caracteres.");
         }
-        if (req.getContenido() == null || req.getContenido().trim().isEmpty()) {
+        String contenido = req.getContenido() != null ? req.getContenido().trim() : "";
+        if (contenido.isEmpty()) {
             throw new IllegalArgumentException("El contenido es obligatorio.");
+        }
+        if (contenido.length() < 10 || contenido.length() > 4000) {
+            throw new IllegalArgumentException("El contenido debe tener entre 10 y 4000 caracteres.");
         }
     }
 
@@ -172,7 +189,10 @@ public class SoporteFaqService {
         if (valor == null) return null;
         String limpio = valor.trim();
         if (limpio.isEmpty()) return null;
-        return limpio.length() > max ? limpio.substring(0, max) : limpio;
+        if (limpio.length() > max) {
+            throw new IllegalArgumentException("El campo no puede superar los " + max + " caracteres.");
+        }
+        return limpio;
     }
 
     private SoporteFaqResponse toFaqResponse(SoporteFaq f) {

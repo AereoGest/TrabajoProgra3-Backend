@@ -10,11 +10,13 @@ import com.example.aereopuerto.dto.MensajeSoporteResponse;
 import com.example.aereopuerto.model.ConversacionSoporte;
 import com.example.aereopuerto.model.MensajeSoporte;
 import com.example.aereopuerto.model.Persona;
+import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.model.enums.EstadoConversacionSoporte;
 import com.example.aereopuerto.model.enums.TipoRemitenteSoporte;
 import com.example.aereopuerto.repository.ConversacionSoporteRepository;
 import com.example.aereopuerto.repository.MensajeSoporteRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -29,23 +31,27 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class SoporteChatService {
 
+    private static final int MIN_ASUNTO = 5;
     private static final int MAX_ASUNTO = 200;
+    private static final int MIN_MENSAJE_INICIAL = 10;
+    private static final int MIN_RESPUESTA = 2;
     private static final int MAX_MENSAJE = 2000;
 
     private final ConversacionSoporteRepository conversacionRepository;
     private final MensajeSoporteRepository mensajeRepository;
     private final UserRepository userRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public ConversacionSoporteDetalleResponse crearConversacion(String emailUsuario, CrearConversacionSoporteRequest req) {
         if (req == null) {
             throw new IllegalArgumentException("Los datos de la consulta son obligatorios.");
         }
-        String asunto = limpiarTexto(req.getAsunto(), "El asunto es obligatorio.", MAX_ASUNTO);
-        String mensajeInicial = limpiarTexto(req.getMensajeInicial(), "El mensaje inicial es obligatorio.", MAX_MENSAJE);
+        String asunto = limpiarTexto(req.getAsunto(), "El asunto es obligatorio.", MIN_ASUNTO, MAX_ASUNTO, "El asunto");
+        String mensajeInicial = limpiarTexto(req.getMensajeInicial(), "El mensaje inicial es obligatorio.", MIN_MENSAJE_INICIAL, MAX_MENSAJE, "La consulta");
 
         User usuario = obtenerUsuarioPorEmail(emailUsuario);
-        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime ahora = ZonaHoraria.ahora();
 
         ConversacionSoporte conv = ConversacionSoporte.builder()
                 .usuario(usuario)
@@ -104,7 +110,7 @@ public class SoporteChatService {
 
     @Transactional
     public MensajeSoporteResponse enviarMensajeUsuario(String emailUsuario, Integer conversacionId, String contenido) {
-        String texto = limpiarTexto(contenido, "El mensaje no puede estar vacío.", MAX_MENSAJE);
+        String texto = limpiarTexto(contenido, "El mensaje no puede estar vacío.", MIN_RESPUESTA, MAX_MENSAJE, "El mensaje");
         User usuario = obtenerUsuarioPorEmail(emailUsuario);
         ConversacionSoporte conv = buscarConversacion(conversacionId);
 
@@ -112,10 +118,10 @@ public class SoporteChatService {
             throw new AccessDeniedException("No tenés permisos para escribir en esta conversación.");
         }
         if (conv.getEstado() == EstadoConversacionSoporte.CERRADA) {
-            throw new IllegalStateException("La conversación está cerrada. Reabrila o iniciá una nueva consulta.");
+            throw new IllegalStateException("Esta consulta ya fue cerrada y no puede reabrirse. Podés iniciar una nueva consulta.");
         }
 
-        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime ahora = ZonaHoraria.ahora();
         MensajeSoporte mensaje = MensajeSoporte.builder()
                 .conversacion(conv)
                 .remitente(usuario)
@@ -160,7 +166,7 @@ public class SoporteChatService {
 
     @Transactional
     public MensajeSoporteResponse responderComoStaff(String emailStaff, Integer conversacionId, String contenido) {
-        String texto = limpiarTexto(contenido, "La respuesta no puede estar vacía.", MAX_MENSAJE);
+        String texto = limpiarTexto(contenido, "La respuesta no puede estar vacía.", MIN_RESPUESTA, MAX_MENSAJE, "La respuesta");
         User staff = obtenerUsuarioPorEmail(emailStaff);
         validarEsStaff(staff);
         ConversacionSoporte conv = buscarConversacion(conversacionId);
@@ -169,7 +175,7 @@ public class SoporteChatService {
             throw new IllegalStateException("No se puede responder en una conversación cerrada.");
         }
 
-        LocalDateTime ahora = LocalDateTime.now();
+        LocalDateTime ahora = ZonaHoraria.ahora();
         if (conv.getAgenteAsignado() == null) {
             conv.setAgenteAsignado(staff);
         }
@@ -186,7 +192,27 @@ public class SoporteChatService {
                 .contenido(texto)
                 .fechaEnvio(ahora)
                 .build();
-        return toMensajeResponse(mensajeRepository.save(mensaje));
+        MensajeSoporte guardado = mensajeRepository.save(mensaje);
+
+        // Notificar por correo electrónico al creador del ticket (evitando auto-notificaciones)
+        if (eventPublisher != null && conv.getUsuario() != null
+                && !Objects.equals(conv.getUsuario().getId(), staff.getId())
+                && conv.getUsuario().getEmail() != null
+                && !conv.getUsuario().getEmail().isBlank()) {
+            String nombreDest = conv.getUsuario().getPersona() != null
+                    ? conv.getUsuario().getPersona().getNombre()
+                    : null;
+            eventPublisher.publishEvent(new RespuestaSoporteEvent(
+                    guardado.getId(),
+                    conv.getId(),
+                    conv.getAsunto(),
+                    conv.getUsuario().getEmail().trim(),
+                    nombreDest,
+                    nombreVisible(staff),
+                    texto
+            ));
+        }
+        return toMensajeResponse(guardado);
     }
 
     @Transactional
@@ -199,20 +225,42 @@ public class SoporteChatService {
         ConversacionSoporte conv = buscarConversacion(conversacionId);
         validarAcceso(solicitante, conv);
 
-        boolean staff = esStaff(solicitante);
-        if (!staff && nuevoEstado == EstadoConversacionSoporte.EN_ATENCION) {
-            throw new AccessDeniedException("Solo el personal de soporte puede pasar una consulta a EN_ATENCION.");
+        EstadoConversacionSoporte estadoActual = conv.getEstado();
+        if (estadoActual == nuevoEstado) {
+            throw new IllegalStateException("La conversación ya se encuentra en estado " + nuevoEstado.name() + ".");
         }
 
-        LocalDateTime ahora = LocalDateTime.now();
+        boolean staff = esStaff(solicitante);
+        if (!staff) {
+            // Un usuario común solo puede cerrar su propio ticket abierto o en atención; nunca reabrir ni cambiar a otros estados
+            if (estadoActual == EstadoConversacionSoporte.CERRADA) {
+                throw new AccessDeniedException("No podés reabrir un ticket que ya fue cerrado. Iniciá una nueva consulta.");
+            }
+            if (nuevoEstado != EstadoConversacionSoporte.CERRADA) {
+                throw new AccessDeniedException("Solo el personal autorizado puede modificar el estado del ticket.");
+            }
+        }
+
+        LocalDateTime ahora = ZonaHoraria.ahora();
         conv.setEstado(nuevoEstado);
         conv.setFechaActualizacion(ahora);
-        conv.setFechaCierre(nuevoEstado == EstadoConversacionSoporte.CERRADA ? ahora : null);
+        if (nuevoEstado == EstadoConversacionSoporte.CERRADA) {
+            conv.setFechaCierre(ahora);
+        } else {
+            conv.setFechaCierre(null);
+            if (nuevoEstado == EstadoConversacionSoporte.ABIERTA) {
+                conv.setAgenteAsignado(null);
+            } else if (nuevoEstado == EstadoConversacionSoporte.EN_ATENCION && conv.getAgenteAsignado() == null) {
+                conv.setAgenteAsignado(solicitante);
+            }
+        }
         conversacionRepository.save(conv);
 
-        String nota = nuevoEstado == EstadoConversacionSoporte.CERRADA
-                ? "La conversación fue marcada como cerrada."
-                : "La conversación cambió a estado " + nuevoEstado.name() + ".";
+        String nota = switch (nuevoEstado) {
+            case CERRADA -> "La conversación fue marcada como cerrada.";
+            case ABIERTA -> "La conversación fue reabierta por el equipo de soporte.";
+            case EN_ATENCION -> "La conversación pasó a estado en atención.";
+        };
         mensajeRepository.save(MensajeSoporte.builder()
                 .conversacion(conv)
                 .remitente(null)
@@ -254,13 +302,19 @@ public class SoporteChatService {
         }
     }
 
-    private static String limpiarTexto(String texto, String errorVacio, int max) {
+    private static String limpiarTexto(String texto, String errorVacio, int min, int max, String etiquetaCampo) {
         if (texto == null || texto.trim().isEmpty()) {
             throw new IllegalArgumentException(errorVacio);
         }
         String limpio = texto.trim();
+        if (limpio.length() < min) {
+            throw new IllegalArgumentException(etiquetaCampo + " debe tener al menos " + min + " caracteres.");
+        }
         if (limpio.length() > max) {
-            throw new IllegalArgumentException("El texto excede el máximo permitido (" + max + " caracteres).");
+            throw new IllegalArgumentException(etiquetaCampo + " no puede superar los " + max + " caracteres.");
+        }
+        if (!limpio.matches(".*[\\p{L}\\d].*")) {
+            throw new IllegalArgumentException(etiquetaCampo + " debe contener texto significativo.");
         }
         return limpio;
     }

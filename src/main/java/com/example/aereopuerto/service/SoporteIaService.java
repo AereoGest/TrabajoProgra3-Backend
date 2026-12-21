@@ -8,14 +8,17 @@ import com.example.aereopuerto.model.Equipaje;
 import com.example.aereopuerto.model.SoporteConocimientoIa;
 import com.example.aereopuerto.model.SoporteFaq;
 import com.example.aereopuerto.model.Vuelo;
+import com.example.aereopuerto.model.enums.EstadoClaveIa;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -33,10 +36,12 @@ import java.util.Map;
 public class SoporteIaService {
 
     private static final Logger log = LoggerFactory.getLogger(SoporteIaService.class);
+    private static final int MIN_MENSAJE = 3;
     private static final int MAX_MENSAJE = 1000;
     private static final int MAX_TURNOS_HISTORIAL = 8;
 
     private final SoporteIaContextoService contextoService;
+    private final OpenRouterKeyService openRouterKeyService;
     private final RestClient restClient;
     private final String openRouterApiKey;
     private final String openRouterUrl;
@@ -48,13 +53,14 @@ public class SoporteIaService {
     @Autowired
     public SoporteIaService(
             SoporteIaContextoService contextoService,
+            OpenRouterKeyService openRouterKeyService,
             @Value("${openrouter.api.key:}") String openRouterApiKey,
             @Value("${openrouter.api.url:https://openrouter.ai/api/v1/chat/completions}") String openRouterUrl,
             @Value("${openrouter.api.model:openrouter/free}") String openRouterModel,
             @Value("${openrouter.site-url:}") String openRouterSiteUrl,
             @Value("${openrouter.app-name:AeroGest}") String openRouterAppName,
             @Value("${openrouter.only-free:true}") boolean onlyFree) {
-        this(contextoService, RestClient.builder().build(),
+        this(contextoService, openRouterKeyService, crearRestClientConTimeouts(),
                 openRouterApiKey, openRouterUrl, openRouterModel, openRouterSiteUrl, openRouterAppName, onlyFree);
     }
 
@@ -67,7 +73,22 @@ public class SoporteIaService {
             String openRouterSiteUrl,
             String openRouterAppName,
             boolean onlyFree) {
+        this(contextoService, null, restClient,
+                openRouterApiKey, openRouterUrl, openRouterModel, openRouterSiteUrl, openRouterAppName, onlyFree);
+    }
+
+    SoporteIaService(
+            SoporteIaContextoService contextoService,
+            OpenRouterKeyService openRouterKeyService,
+            RestClient restClient,
+            String openRouterApiKey,
+            String openRouterUrl,
+            String openRouterModel,
+            String openRouterSiteUrl,
+            String openRouterAppName,
+            boolean onlyFree) {
         this.contextoService = contextoService;
+        this.openRouterKeyService = openRouterKeyService;
         this.restClient = restClient;
         this.openRouterApiKey = openRouterApiKey != null ? openRouterApiKey.trim() : "";
         this.openRouterUrl = openRouterUrl;
@@ -75,6 +96,13 @@ public class SoporteIaService {
         this.openRouterSiteUrl = openRouterSiteUrl != null ? openRouterSiteUrl.trim() : "";
         this.openRouterAppName = openRouterAppName != null ? openRouterAppName.trim() : "";
         this.onlyFree = onlyFree;
+    }
+
+    private static RestClient crearRestClientConTimeouts() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5_000);
+        factory.setReadTimeout(18_000);
+        return RestClient.builder().requestFactory(factory).build();
     }
 
     static boolean esModeloGratuito(String model) {
@@ -88,6 +116,9 @@ public class SoporteIaService {
             throw new IllegalArgumentException("El mensaje para el asistente es obligatorio.");
         }
         String pregunta = request.getMensaje().trim();
+        if (pregunta.length() < MIN_MENSAJE) {
+            throw new IllegalArgumentException("Tu consulta debe tener al menos " + MIN_MENSAJE + " caracteres.");
+        }
         if (pregunta.length() > MAX_MENSAJE) {
             throw new IllegalArgumentException("El mensaje no puede superar los " + MAX_MENSAJE + " caracteres.");
         }
@@ -95,22 +126,32 @@ public class SoporteIaService {
         SoporteIaContextoService.DatosPublicosAerolinea datos = contextoService.recopilarDatosPublicos();
         String promptSistema = contextoService.construirPromptSistema(datos);
 
-        if (!openRouterApiKey.isBlank()) {
+        List<OpenRouterKeyService.ClaveCandidata> candidatas = resolverCandidatas();
+        if (!candidatas.isEmpty()) {
             if (onlyFree && !esModeloGratuito(openRouterModel)) {
                 log.warn("Modelo '{}' bloqueado porque openrouter.only-free=true (solo se permiten 'openrouter/free' o modelos ':free'). Usando asistente local.", openRouterModel);
             } else {
-                try {
-                    String respuestaOpenRouter = consultarOpenRouter(promptSistema, request.getHistorial(), pregunta);
-                    if (respuestaOpenRouter != null && !respuestaOpenRouter.isBlank()) {
-                        return SoporteIaChatResponse.builder()
-                                .respuesta(respuestaOpenRouter.trim())
-                                .proveedor("OPENROUTER")
-                                .sugerirSoporteHumano(requiereHumano(pregunta))
-                                .sugerencias(sugerenciasPublicas(datos))
-                                .build();
+                for (OpenRouterKeyService.ClaveCandidata cand : candidatas) {
+                    try {
+                        String respuestaIa = consultarOpenRouter(
+                                cand.apiKeyPlano(), promptSistema, request.getHistorial(), pregunta);
+                        if (respuestaIa != null && !respuestaIa.isBlank()) {
+                            if (openRouterKeyService != null) {
+                                openRouterKeyService.registrarExito(cand);
+                            }
+                            return SoporteIaChatResponse.builder()
+                                    .respuesta(respuestaIa.trim())
+                                    .proveedor("ASISTENTE_IA")
+                                    .sugerirSoporteHumano(requiereHumano(pregunta))
+                                    .sugerencias(sugerenciasPublicas(datos))
+                                    .build();
+                        }
+                    } catch (RestClientResponseException ex) {
+                        EstadoClaveIa estadoError = clasificarErrorHttp(ex.getStatusCode().value());
+                        registrarFalloSeguro(cand, estadoError, "HTTP " + ex.getStatusCode().value());
+                    } catch (Exception e) {
+                        registrarFalloSeguro(cand, EstadoClaveIa.ERROR, e.getMessage());
                     }
-                } catch (Exception e) {
-                    log.warn("No se pudo obtener respuesta de OpenRouter ({}). Usando asistente local.", e.getMessage());
                 }
             }
         }
@@ -118,8 +159,34 @@ public class SoporteIaService {
         return responderLocal(pregunta, datos);
     }
 
+    private List<OpenRouterKeyService.ClaveCandidata> resolverCandidatas() {
+        if (openRouterKeyService != null) {
+            return openRouterKeyService.obtenerCandidatasActivas();
+        }
+        if (!openRouterApiKey.isBlank()) {
+            return List.of(new OpenRouterKeyService.ClaveCandidata(null, "default", openRouterApiKey, false));
+        }
+        return List.of();
+    }
+
+    private void registrarFalloSeguro(OpenRouterKeyService.ClaveCandidata cand, EstadoClaveIa estado, String motivo) {
+        if (openRouterKeyService != null) {
+            openRouterKeyService.registrarFallo(cand, estado, motivo);
+        } else {
+            log.warn("Error al consultar proveedor IA ({}): {}. Probando siguiente alternativa.", estado, motivo);
+        }
+    }
+
+    private static EstadoClaveIa clasificarErrorHttp(int status) {
+        if (status == 401 || status == 403) return EstadoClaveIa.INVALIDA;
+        if (status == 402) return EstadoClaveIa.SIN_CREDITOS;
+        if (status == 429) return EstadoClaveIa.RATE_LIMITED;
+        return EstadoClaveIa.ERROR;
+    }
+
     @SuppressWarnings("unchecked")
     private String consultarOpenRouter(
+            String apiKey,
             String promptSistema,
             List<SoporteIaChatRequest.TurnoHistorial> historial,
             String pregunta) {
@@ -150,7 +217,7 @@ public class SoporteIaService {
 
         RestClient.RequestBodySpec spec = restClient.post()
                 .uri(openRouterUrl)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + openRouterApiKey)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
                 .contentType(MediaType.APPLICATION_JSON);
 
         if (!openRouterSiteUrl.isBlank()) {

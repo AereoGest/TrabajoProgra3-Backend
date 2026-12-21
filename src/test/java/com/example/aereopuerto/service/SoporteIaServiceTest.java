@@ -93,7 +93,7 @@ class SoporteIaServiceTest {
 
         SoporteIaChatResponse resp = service.responder(new SoporteIaChatRequest("¿Hay vuelos a Bariloche?", List.of()));
 
-        assertEquals("OPENROUTER", resp.getProveedor());
+        assertEquals("ASISTENTE_IA", resp.getProveedor());
         assertTrue(resp.getRespuesta().contains("Bariloche"));
         server.verify();
     }

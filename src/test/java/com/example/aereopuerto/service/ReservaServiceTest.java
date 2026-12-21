@@ -156,7 +156,7 @@ class ReservaServiceTest {
                 User.builder().id(1).email("juan@aerogest.com").isVerified(true).persona(cliente).build()
         ));
         when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
-        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(pasajeRepository.countActivosByVueloId(5, EstadoReserva.CANCELADA)).thenReturn(0L);
         when(reservaRepository.existsByCodigoReserva(anyString())).thenReturn(false);
         when(asientoRepository.findById(20)).thenReturn(Optional.of(asiento));
         when(equipajeRepository.findAllById(any())).thenReturn(List.of());
@@ -221,7 +221,7 @@ class ReservaServiceTest {
         when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
         when(userRepository.findByPersonaId(10)).thenReturn(Optional.empty());
         when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
-        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(pasajeRepository.countActivosByVueloId(5, EstadoReserva.CANCELADA)).thenReturn(0L);
         when(reservaRepository.existsByCodigoReserva(anyString())).thenReturn(false);
         when(asientoRepository.findById(25)).thenReturn(Optional.of(asientoEco));
         when(equipajeRepository.findAllById(any())).thenReturn(List.of());
@@ -284,7 +284,7 @@ class ReservaServiceTest {
         when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
         when(userRepository.findByPersonaId(10)).thenReturn(Optional.empty());
         when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
-        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(pasajeRepository.countActivosByVueloId(5, EstadoReserva.CANCELADA)).thenReturn(0L);
         when(reservaRepository.existsByCodigoReserva(anyString())).thenReturn(false);
         when(asientoRepository.findById(20)).thenReturn(Optional.of(asientoOcupado));
 
@@ -323,7 +323,7 @@ class ReservaServiceTest {
         when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
         when(userRepository.findByPersonaId(10)).thenReturn(Optional.empty());
         when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
-        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(pasajeRepository.countActivosByVueloId(5, EstadoReserva.CANCELADA)).thenReturn(0L);
         when(reservaRepository.existsByCodigoReserva(anyString())).thenReturn(false);
         when(asientoRepository.findById(21)).thenReturn(Optional.of(asientoOtroVuelo));
 
@@ -352,7 +352,7 @@ class ReservaServiceTest {
         when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
         when(userRepository.findByPersonaId(10)).thenReturn(Optional.empty());
         when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
-        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(pasajeRepository.countActivosByVueloId(5, EstadoReserva.CANCELADA)).thenReturn(0L);
 
         assertThatThrownBy(() -> reservaService.crearReserva(request))
                 .isInstanceOf(ReservaInvalidaException.class)
@@ -530,7 +530,7 @@ class ReservaServiceTest {
         pago.setPayerEmail("juan@aerogest.com");
         pago.setPayerDocType("DNI");
         pago.setPayerDocNumber("35123456");
-        pago.setCuil("20351234561");
+        pago.setCuil("20351234564");
         pago.setSituacionFiscal("Consumidor Final");
 
         when(reservaRepository.findById(70)).thenReturn(Optional.of(reserva));
@@ -555,7 +555,7 @@ class ReservaServiceTest {
         ReciboPagoEvent recibo = reciboCaptor.getValue();
         assertThat(recibo.emailDestinatario()).isEqualTo("juan@aerogest.com");
         assertThat(recibo.codigoReserva()).isEqualTo("AC-PAGO-001");
-        assertThat(recibo.cuil()).isEqualTo("20351234561");
+        assertThat(recibo.cuil()).isEqualTo("20351234564");
         assertThat(recibo.situacionFiscal()).isEqualTo("Consumidor Final");
         assertThat(recibo.totalCobradoEnDinero()).isEqualByComparingTo("125000.00");
     }
@@ -585,7 +585,7 @@ class ReservaServiceTest {
         pago.setPayerEmail("juan@aerogest.com");
         pago.setPayerDocType("DNI");
         pago.setPayerDocNumber("35123456");
-        pago.setCuil("20351234561");
+        pago.setCuil("20351234564");
         pago.setSituacionFiscal("Consumidor Final");
 
         when(reservaRepository.findById(71)).thenReturn(Optional.of(reserva));
@@ -625,7 +625,7 @@ class ReservaServiceTest {
         pago.setPayerEmail("juan@aerogest.com");
         pago.setPayerDocType("DNI");
         pago.setPayerDocNumber("35123456");
-        pago.setCuil("20351234561");
+        pago.setCuil("20351234564");
         pago.setSituacionFiscal("Consumidor Final");
 
         when(reservaRepository.findById(72)).thenReturn(Optional.of(reserva));
@@ -662,7 +662,7 @@ class ReservaServiceTest {
         when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
         when(userRepository.findByPersonaId(10)).thenReturn(Optional.of(empleado));
         when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
-        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(pasajeRepository.countActivosByVueloId(5, EstadoReserva.CANCELADA)).thenReturn(0L);
         when(equipajeRepository.findAllById(List.of())).thenReturn(List.of());
         when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -710,7 +710,7 @@ class ReservaServiceTest {
         when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
         when(userRepository.findByPersonaId(10)).thenReturn(Optional.empty());
         when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
-        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(pasajeRepository.countActivosByVueloId(5, EstadoReserva.CANCELADA)).thenReturn(0L);
         when(equipajeRepository.findAllById(List.of(9))).thenReturn(List.of(bodega));
         doThrow(new ReservaInvalidaException("La carga de equipaje solicitada supera la capacidad disponible"))
                 .when(capacidadCargaService).validarCargaDisponible(vuelo, 25.0, null);
@@ -749,7 +749,7 @@ class ReservaServiceTest {
         when(personaRepository.findById(10)).thenReturn(Optional.of(cliente));
         when(userRepository.findByPersonaId(10)).thenReturn(Optional.empty());
         when(vueloRepository.findById(5)).thenReturn(Optional.of(vuelo));
-        when(pasajeRepository.countByVueloId(5)).thenReturn(0L);
+        when(pasajeRepository.countActivosByVueloId(5, EstadoReserva.CANCELADA)).thenReturn(0L);
         when(equipajeRepository.findAllById(List.of())).thenReturn(List.of());
         when(descuentoVueloService.obtenerVigentePorVuelo(5)).thenReturn(Optional.of(promo));
         when(reservaRepository.save(any(Reserva.class))).thenAnswer(inv -> inv.getArgument(0));

@@ -175,9 +175,10 @@ class PasajeServiceTest {
         assertThat(actualizado.getAsiento()).isEqualTo(nuevoAsiento);
         assertThat(asientoOriginal.getOcupado()).isFalse();
         assertThat(nuevoAsiento.getOcupado()).isTrue();
-        // Base 2 pasajes = 200000; impuestos (21%) = 42000; extras = 10000 + 20000 + 15000 = 45000
-        // Subtotal = 287000; servicio (5%) = 14350 -> Total = 301350
-        assertThat(reserva.getValor()).isEqualByComparingTo("301350");
+        // Base 2 pasajes = 200000; impuestos (21%) = 42000;
+        // extras = tarifa efectiva asiento (50000) + equipaje (20000) + asistencia (15000) = 85000
+        // Subtotal = 327000; servicio (5%) = 16350 -> Total = 343350
+        assertThat(reserva.getValor()).isEqualByComparingTo("343350");
         verify(reservaRepository).save(reserva);
     }
 

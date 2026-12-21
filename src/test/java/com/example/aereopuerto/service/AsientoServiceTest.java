@@ -148,7 +148,7 @@ class AsientoServiceTest {
     void sincronizarVuelo_nuevo_creaAsientosPorCategoria() {
         Avion av = avion(100);
         Vuelo vuelo = Vuelo.builder().id(10).avion(av)
-                .asientosPrimera(4).asientosEjecutiva(6).asientosEconomica(10).build();
+                .asientosPrimera(4).asientosEjecutiva(6).asientosEconomica(12).build();
 
         when(pasajeRepository.countActivosByVueloId(10, EstadoReserva.CANCELADA)).thenReturn(0L);
         when(asientoRepository.findByVueloId(10)).thenReturn(List.of());
@@ -156,10 +156,10 @@ class AsientoServiceTest {
         asientoService.sincronizarAsientosVuelo(vuelo);
 
         List<Asiento> guardados = capturarGuardados();
-        assertEquals(20, guardados.size());
+        assertEquals(22, guardados.size());
         assertEquals(4, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.PRIMERA).count());
         assertEquals(6, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.BUSINESS).count());
-        assertEquals(10, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.ECONOMICA).count());
+        assertEquals(12, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.ECONOMICA).count());
         assertTrue(guardados.stream().allMatch(a -> a.getVuelo() == vuelo && a.getAvion() == av));
     }
 
@@ -292,7 +292,7 @@ class AsientoServiceTest {
     void sincronizarVuelo_conOcupados_preservaOcupadosYSinColisiones() {
         Avion av = avion(100);
         Vuelo vuelo = Vuelo.builder().id(10).avion(av)
-                .asientosPrimera(1).asientosEjecutiva(2).asientosEconomica(2).build();
+                .asientosPrimera(4).asientosEjecutiva(6).asientosEconomica(6).build();
 
         Asiento p1 = Asiento.builder().id(1).codigo("1A").avion(av).vuelo(vuelo)
                 .categoria(ClasesVuelo.PRIMERA).ocupado(true).precioExtra(45000.0).build();
@@ -307,11 +307,11 @@ class AsientoServiceTest {
 
         asientoService.sincronizarAsientosVuelo(vuelo);
 
-        verify(asientoRepository).deleteAll(List.of(p2));
         List<Asiento> guardados = capturarGuardados();
-        assertEquals(3, guardados.size()); // +2 Ejecutiva +1 Económica
-        assertEquals(2, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.BUSINESS).count());
-        assertEquals(1, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.ECONOMICA).count());
+        assertEquals(13, guardados.size()); // +2 Primera +6 Ejecutiva +5 Económica
+        assertEquals(2, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.PRIMERA).count());
+        assertEquals(6, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.BUSINESS).count());
+        assertEquals(5, guardados.stream().filter(a -> a.getCategoria() == ClasesVuelo.ECONOMICA).count());
         // Ningún código nuevo colisiona con 1A o 2A ni mezcla fila 2 (de Económica) con Ejecutiva
         assertTrue(guardados.stream().noneMatch(a -> a.getCodigo().equals("1A") || a.getCodigo().equals("2A")));
         assertTrue(guardados.stream()

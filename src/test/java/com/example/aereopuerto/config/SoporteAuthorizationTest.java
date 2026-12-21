@@ -6,6 +6,8 @@ import com.example.aereopuerto.dto.ConversacionSoporteDetalleResponse;
 import com.example.aereopuerto.dto.SoporteFaqResponse;
 import com.example.aereopuerto.dto.SoporteIaChatResponse;
 import com.example.aereopuerto.model.enums.EstadoConversacionSoporte;
+import com.example.aereopuerto.service.DocumentoLegalService;
+import com.example.aereopuerto.service.OpenRouterKeyService;
 import com.example.aereopuerto.service.SoporteChatService;
 import com.example.aereopuerto.service.SoporteFaqService;
 import com.example.aereopuerto.service.SoporteIaService;
@@ -46,6 +48,12 @@ class SoporteAuthorizationTest {
 
     @MockitoBean
     private SoporteIaService iaService;
+
+    @MockitoBean
+    private OpenRouterKeyService openRouterKeyService;
+
+    @MockitoBean
+    private DocumentoLegalService documentoLegalService;
 
     @MockitoBean
     private JwtService jwtService;

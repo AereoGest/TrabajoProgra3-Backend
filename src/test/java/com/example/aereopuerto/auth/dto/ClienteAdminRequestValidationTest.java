@@ -31,7 +31,7 @@ class ClienteAdminRequestValidationTest {
                 .nombre("María José").apellido("Núñez")
                 .identificador(Identificador.DNI).numeroIdentificador("30111222")
                 .fechaNacimiento(LocalDate.of(1990, 5, 10)).sexo(Sexo.FEMENINO)
-                .email("maria@correo.com").telefono("2235001122")
+                .email("maria@correo.com").telefono("+542235001122")
                 .password("Clave#123").role(Role.ROLE_USUARIO);
     }
 
@@ -40,7 +40,7 @@ class ClienteAdminRequestValidationTest {
                 .nombre("Juan").apellido("Pérez")
                 .identificador(Identificador.PASAPORTE).numeroIdentificador("AAB123456")
                 .fechaNacimiento(LocalDate.of(1995, 3, 10)).sexo(Sexo.MASCULINO)
-                .email("juan@correo.com").telefono("1144332211")
+                .email("juan@correo.com").telefono("+541144332211")
                 .role(Role.ROLE_USUARIO);
     }
 
@@ -67,11 +67,12 @@ class ClienteAdminRequestValidationTest {
     }
 
     @Test
-    @DisplayName("Teléfono: exactamente 10 dígitos, sin símbolos")
+    @DisplayName("Teléfono: formato internacional obligatorio (+ seguido de 8 a 15 dígitos)")
     void telefonoDiezDigitos() {
-        assertEquals(Set.of("telefono"), camposConError(altaValida().telefono("+542235001122").build()));
-        assertEquals(Set.of("telefono"), camposConError(edicionValida().telefono("223 500 1122").build()));
-        assertEquals(Set.of("telefono"), camposConError(altaValida().telefono("123456789").build()));
+        assertEquals(Set.of("telefono"), camposConError(altaValida().telefono("2235001122").build()));
+        assertEquals(Set.of("telefono"), camposConError(edicionValida().telefono("+54 223 500 1122").build()));
+        assertEquals(Set.of("telefono"), camposConError(altaValida().telefono("+1234567").build()));
+        assertEquals(Set.of("telefono"), camposConError(altaValida().telefono("+54abc12345").build()));
     }
 
     @Test

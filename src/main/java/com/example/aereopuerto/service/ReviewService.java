@@ -8,6 +8,7 @@ import com.example.aereopuerto.dto.ModeracionRequest;
 import com.example.aereopuerto.dto.ReviewDTO;
 import com.example.aereopuerto.model.Aeropuerto;
 import com.example.aereopuerto.model.Review;
+import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.model.enums.EstadoReserva;
 import com.example.aereopuerto.repository.AeropuertoRepository;
 import com.example.aereopuerto.repository.PasajeRepository;
@@ -20,8 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -60,8 +60,8 @@ public class ReviewService {
         return pasajeRepository.destinosViajados(
                         user.getPersona().getId(),
                         EstadoReserva.CONFIRMADO,
-                        LocalDate.now(),
-                        LocalTime.now())
+                        ZonaHoraria.hoy(),
+                        ZonaHoraria.horaActual())
                 .stream()
                 .map(a -> new DestinoViajadoDTO(a.getId(), a.getNombre(), a.getCiudad(),
                         a.getPais(), opinados.contains(a.getId())))
@@ -80,7 +80,25 @@ public class ReviewService {
     public ReviewDTO crear(Integer aeropuertoId, String email, int puntuacion,
                            String comentario, List<MultipartFile> fotos) {
         if (puntuacion < 1 || puntuacion > 5) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La puntuación va de 1 a 5");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La puntuación debe estar entre 1 y 5.");
+        }
+
+        String comentarioLimpio = null;
+        if (comentario != null && !comentario.trim().isEmpty()) {
+            comentarioLimpio = comentario.trim();
+            if (comentarioLimpio.length() < 5) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El comentario debe tener al menos 5 caracteres.");
+            }
+            if (comentarioLimpio.length() > 1000) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El comentario no puede superar los 1000 caracteres.");
+            }
+        }
+
+        List<MultipartFile> fotosNoVacias = fotos == null
+                ? List.of()
+                : fotos.stream().filter(f -> f != null && !f.isEmpty()).toList();
+        if (fotosNoVacias.size() > 5) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Podés subir hasta 5 fotografías por opinión.");
         }
 
         User user = userRepository.findByEmail(email)
@@ -89,7 +107,7 @@ public class ReviewService {
         // Se valida ANTES de subir nada a Cloudinary
         boolean viajo = pasajeRepository.haViajadoA(
                 user.getPersona().getId(), aeropuertoId,
-                EstadoReserva.CONFIRMADO, LocalDate.now(), LocalTime.now());
+                EstadoReserva.CONFIRMADO, ZonaHoraria.hoy(), ZonaHoraria.horaActual());
         if (!viajo) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Solo podés opinar de destinos a los que ya viajaste");
@@ -106,18 +124,28 @@ public class ReviewService {
         r.setDestino(destino);
         r.setUser(user);
         r.setPuntuacion(puntuacion);
-        r.setComentario(comentario);
+        r.setComentario(comentarioLimpio);
 
-        if (fotos != null) {
-            fotos.stream().limit(5)
-                    .map(f -> imagenService.subir(f, aeropuertoId))
-                    .forEach(r.getFotos()::add);
+        List<String> subidas = new ArrayList<>();
+        try {
+            for (MultipartFile f : fotosNoVacias) {
+                String url = imagenService.subir(f, aeropuertoId);
+                subidas.add(url);
+                r.getFotos().add(url);
+            }
+            return toDTO(reviewRepository.save(r));
+        } catch (RuntimeException ex) {
+            // Limpia fotos ya subidas si falla alguna posterior o el guardado en BDD
+            subidas.forEach(imagenService::eliminar);
+            throw ex;
         }
-        return toDTO(reviewRepository.save(r));
     }
 
     @Transactional
     public ReviewDTO moderar(Long id, ModeracionRequest req) {
+        if (req == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indicá qué cambios querés aplicar.");
+        }
         Review r = reviewRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Review no encontrada"));
 

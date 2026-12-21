@@ -27,23 +27,33 @@ public class NotificadorCambioPrecioVuelo {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void notificar(VueloPrecioCambiadoEvent evento) {
-        String ruta = NotificadorReprogramacionVuelo.describirRuta(evento.vuelo());
-        String salida = describirSalida(evento.vuelo());
+        String ruta = (evento.ruta() != null && !evento.ruta().isBlank())
+                ? evento.ruta()
+                : NotificadorReprogramacionVuelo.describirRuta(evento.vuelo());
+        String salida = (evento.salida() != null && !evento.salida().isBlank())
+                ? evento.salida()
+                : describirSalida(evento.vuelo());
 
         for (VueloPrecioCambiadoEvent.Aviso aviso : evento.avisos()) {
+            Double anterior = aviso.precioAnteriorPersonalizado() != null
+                    ? aviso.precioAnteriorPersonalizado()
+                    : evento.precioAnterior();
+            Double nuevo = aviso.precioNuevoPersonalizado() != null
+                    ? aviso.precioNuevoPersonalizado()
+                    : evento.precioNuevo();
             try {
                 emailService.sendCambioPrecioVueloEmail(
                         aviso.email(),
                         aviso.nombre(),
                         ruta,
                         salida,
-                        evento.precioAnterior(),
-                        evento.precioNuevo(),
+                        anterior,
+                        nuevo,
                         aviso.motivo()
                 );
             } catch (Exception e) {
                 log.warn("No se pudo enviar notificación de cambio de precio del vuelo #{} a {}: {}",
-                        evento.vuelo().getId(), aviso.email(), e.getMessage());
+                        evento.vuelo() != null ? evento.vuelo().getId() : null, aviso.email(), e.getMessage());
             }
         }
     }

@@ -44,6 +44,10 @@ public class AlertaPrecio implements Serializable {
     @Column(name = "precio_objetivo")
     private Double precioObjetivo;
 
+    /** Último precio efectivo notificado por correo para evitar duplicados ante re-guardados sin cambio real. */
+    @Column(name = "ultimo_precio_notificado")
+    private Double ultimoPrecioNotificado;
+
     @Builder.Default
     @Column(name = "activa", nullable = false)
     private Boolean activa = true;

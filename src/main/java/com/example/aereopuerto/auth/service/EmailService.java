@@ -23,11 +23,22 @@ public class EmailService {
     @Value("${app.frontend.url:https://aereogest.duckdns.org}")
     private String frontendUrl;
 
+    @Value("${spring.mail.username:aerogest.oficial@gmail.com}")
+    private String mailFrom;
+
+    private SimpleMailMessage crearMensaje(String toEmail, String subject) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        if (mailFrom != null && !mailFrom.isBlank()) {
+            message.setFrom(mailFrom);
+        }
+        message.setTo(toEmail);
+        message.setSubject(subject);
+        return message;
+    }
+
     @Async
     public void sendVerificationEmail(String toEmail, String verificationToken) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(toEmail);
-        message.setSubject("Verificación de Cuenta - Aerolínea");
+        SimpleMailMessage message = crearMensaje(toEmail, "Verificación de Cuenta - AeroGest");
         
         String verificationUrl = frontendUrl + "/verify?token=" + verificationToken;
         
@@ -42,9 +53,7 @@ public class EmailService {
 
     @Async
     public void sendPasswordResetEmail(String toEmail, String resetToken) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(toEmail);
-        message.setSubject("Restablecer Contraseña - Aerolínea");
+        SimpleMailMessage message = crearMensaje(toEmail, "Restablecer Contraseña - AeroGest");
 
         String resetUrl = frontendUrl + "/reset-password?token=" + resetToken;
 
@@ -61,9 +70,7 @@ public class EmailService {
 
     @Async
     public void sendTwoFactorCode(String toEmail, String code) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(toEmail);
-        message.setSubject("Código de Autenticacion 2FA");
+        SimpleMailMessage message = crearMensaje(toEmail, "Código de verificación - AeroGest");
         
         message.setText("Hola,\n\n" +
                 "Tu código de autenticacion de dos factores es:\n\n" +
@@ -78,9 +85,7 @@ public class EmailService {
     @Async
     public void sendVueloCanceladoEmail(String toEmail, String nombre, String codigoReserva,
                                         String descripcionVuelo, BigDecimal montoReembolso) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(toEmail);
-        message.setSubject("Tu vuelo fue cancelado - Reserva " + codigoReserva);
+        SimpleMailMessage message = crearMensaje(toEmail, "Tu vuelo fue cancelado - Reserva " + codigoReserva);
 
         String saludo = (nombre == null || nombre.isBlank() || "Pendiente".equals(nombre))
                 ? "Hola,\n\n" : "Hola " + nombre + ",\n\n";
@@ -104,9 +109,7 @@ public class EmailService {
     @Async
     public void sendVueloReprogramadoEmail(String toEmail, String nombre, String codigoReserva,
                                            String rutaVuelo, String horarioAnterior, String horarioNuevo) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(toEmail);
-        message.setSubject("Tu vuelo fue reprogramado - Reserva " + codigoReserva);
+        SimpleMailMessage message = crearMensaje(toEmail, "Tu vuelo fue reprogramado - Reserva " + codigoReserva);
 
         String saludo = (nombre == null || nombre.isBlank() || "Pendiente".equals(nombre))
                 ? "Hola,\n\n" : "Hola " + nombre + ",\n\n";
@@ -136,9 +139,7 @@ public class EmailService {
     @Async
     public void sendReservaConfirmadaEmail(String toEmail, String nombre, String codigoReserva,
                                            String descripcionVuelo, BigDecimal total) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(toEmail);
-        message.setSubject("¡Reserva confirmada! - Código " + codigoReserva);
+        SimpleMailMessage message = crearMensaje(toEmail, "¡Reserva confirmada! - Código " + codigoReserva);
 
         String saludo = (nombre == null || nombre.isBlank() || "Pendiente".equals(nombre))
                 ? "Hola,\n\n" : "Hola " + nombre + ",\n\n";
@@ -169,9 +170,9 @@ public class EmailService {
                 ? String.format("REC-%06d", recibo.facturaId())
                 : recibo.codigoReserva();
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(recibo.emailDestinatario());
-        message.setSubject("Recibo de pago " + nroComprobante + " - Reserva " + recibo.codigoReserva());
+        SimpleMailMessage message = crearMensaje(
+                recibo.emailDestinatario(),
+                "Recibo de pago " + nroComprobante + " - Reserva " + recibo.codigoReserva());
 
         String saludo = (recibo.nombreTitular() == null || recibo.nombreTitular().isBlank() || "Pendiente".equals(recibo.nombreTitular()))
                 ? "Hola,\n\n" : "Hola " + recibo.nombreTitular() + ",\n\n";
@@ -264,13 +265,12 @@ public class EmailService {
                                            Double precioAnterior,
                                            Double precioNuevo,
                                            String motivo) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(toEmail);
-
         boolean bajo = precioAnterior != null && precioNuevo != null && precioNuevo < precioAnterior;
-        message.setSubject(bajo
-                ? "¡Bajó el precio de tu vuelo! - " + rutaVuelo
-                : "Actualización de precio de vuelo - " + rutaVuelo);
+        SimpleMailMessage message = crearMensaje(
+                toEmail,
+                bajo
+                        ? "¡Bajó el precio de tu vuelo! - " + rutaVuelo
+                        : "Actualización de precio de vuelo - " + rutaVuelo);
 
         String saludo = (nombre == null || nombre.isBlank() || "Pendiente".equals(nombre))
                 ? "Hola,\n\n" : "Hola " + nombre + ",\n\n";
@@ -301,6 +301,48 @@ public class EmailService {
                 frontendUrl + "/vuelos\n\n" +
                 "Para gestionar tus alertas activas ingresá a:\n" +
                 frontendUrl + "/alertas\n\n" +
+                "Saludos,\nEl equipo de AeroGest");
+
+        mailSender.send(message);
+    }
+
+    /** Notifica por correo al usuario cuando un agente o administrador responde su ticket de soporte. */
+    @Async
+    public void sendRespuestaSoporteEmail(String toEmail,
+                                          String nombreUsuario,
+                                          Integer ticketId,
+                                          String asunto,
+                                          String nombreAgente,
+                                          String contenidoRespuesta) {
+        if (toEmail == null || toEmail.isBlank() || ticketId == null) {
+            return;
+        }
+        String asuntoLimpio = (asunto != null && !asunto.isBlank()) ? asunto.trim() : "Consulta de soporte";
+        SimpleMailMessage message = crearMensaje(
+                toEmail.trim(),
+                "Nueva respuesta en tu ticket #" + ticketId + " - " + asuntoLimpio);
+
+        String saludo = (nombreUsuario == null || nombreUsuario.isBlank() || "Pendiente".equals(nombreUsuario))
+                ? "Hola,\n\n" : "Hola " + nombreUsuario.trim() + ",\n\n";
+
+        String agente = (nombreAgente != null && !nombreAgente.isBlank())
+                ? nombreAgente.trim() : "el equipo de soporte";
+
+        String extracto = contenidoRespuesta != null ? contenidoRespuesta.trim() : "";
+        if (extracto.length() > 600) {
+            extracto = extracto.substring(0, 600) + "...";
+        }
+
+        String enlaceTicket = frontendUrl + "/soporte?tab=humano&ticket=" + ticketId;
+
+        message.setText(saludo +
+                "Recibiste una nueva respuesta de " + agente + " en tu ticket de soporte #" + ticketId + ".\n\n" +
+                "• Ticket: #" + ticketId + "\n" +
+                "• Asunto: " + asuntoLimpio + "\n\n" +
+                "Respuesta recibida:\n" +
+                "\"" + extracto + "\"\n\n" +
+                "Podés ver la conversación completa y responder directamente ingresando a:\n" +
+                enlaceTicket + "\n\n" +
                 "Saludos,\nEl equipo de AeroGest");
 
         mailSender.send(message);

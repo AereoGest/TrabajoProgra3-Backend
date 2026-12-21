@@ -26,7 +26,14 @@ public class AlertaPrecioResponse {
     private LocalTime horaLlegada;
     private Boolean escala;
     private String estadoVuelo;
+    private Double precioOriginal;
     private Double precioActual;
+    private Double porcentajeDescuento;
+    private String tipoDescuento;
+    private String descripcionDescuento;
+    private Boolean disponible;
+    private String motivoNoDisponible;
+    private Integer asientosDisponibles;
     private Double precioReferencia;
     private Double precioObjetivo;
     private Double diferenciaPrecio;

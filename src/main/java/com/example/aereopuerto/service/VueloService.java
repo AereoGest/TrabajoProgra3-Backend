@@ -450,7 +450,10 @@ public class VueloService {
             Double precioMaximo,
             Boolean escala) {
 
-        return buscarVuelos(origen, destino, fechaSalida, fechaLlegada, precioMaximo, escala, null, true);
+        List<Vuelo> vuelos = buscarVuelos(origen, destino, fechaSalida, fechaLlegada, precioMaximo, escala, null, true);
+        return vuelos.stream()
+                .filter(v -> asientoService.contarAsientosLibres(v.getId()) > 0)
+                .toList();
     }
 
     private List<Vuelo> buscarVuelos(

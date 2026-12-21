@@ -28,6 +28,7 @@ public class DescuentoVueloService {
 
     private final DescuentoVueloRepository descuentoRepository;
     private final VueloRepository vueloRepository;
+    private final NotificacionPrecioVueloService notificacionPrecioVueloService;
 
     public List<DescuentoVueloResponse> obtenerTodos() {
         LocalDate hoy = LocalDate.now();
@@ -76,6 +77,7 @@ public class DescuentoVueloService {
     @Transactional
     public DescuentoVueloResponse crear(DescuentoVueloRequest request) {
         Vuelo vuelo = validarYResolverVuelo(request, null);
+        BigDecimal precioAntes = calcularPrecioEfectivo(vuelo);
         boolean activo = request.getActivo() == null || request.getActivo();
 
         DescuentoVuelo entidad = DescuentoVuelo.builder()
@@ -88,6 +90,8 @@ public class DescuentoVueloService {
                 .build();
 
         DescuentoVuelo guardado = descuentoRepository.save(entidad);
+        BigDecimal precioDespues = calcularPrecioEfectivo(vuelo);
+        notificacionPrecioVueloService.notificarCambioPrecio(vuelo, precioAntes.doubleValue(), precioDespues.doubleValue());
         return mapear(guardado, LocalDate.now());
     }
 
@@ -97,6 +101,7 @@ public class DescuentoVueloService {
                 .orElseThrow(() -> new VueloInvalidoException("Descuento no encontrado. ID: " + id));
 
         Vuelo vuelo = validarYResolverVuelo(request, id);
+        BigDecimal precioAntes = calcularPrecioEfectivo(vuelo);
         existente.setVuelo(vuelo);
         existente.setPorcentaje(request.getPorcentaje());
         existente.setDescripcion(normalizarDescripcion(request.getDescripcion()));
@@ -107,6 +112,8 @@ public class DescuentoVueloService {
         }
 
         DescuentoVuelo guardado = descuentoRepository.save(existente);
+        BigDecimal precioDespues = calcularPrecioEfectivo(vuelo);
+        notificacionPrecioVueloService.notificarCambioPrecio(vuelo, precioAntes.doubleValue(), precioDespues.doubleValue());
         return mapear(guardado, LocalDate.now());
     }
 

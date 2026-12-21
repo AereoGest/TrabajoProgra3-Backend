@@ -88,4 +88,17 @@ public class Vuelo implements Serializable {
         }
         return avion != null && avion.getCapacidadPasajeros() != null ? avion.getCapacidadPasajeros() : 0;
     }
+
+    /**
+     * Duración exacta del vuelo en minutos calculada en el servidor (evita desfasajes de DST en el navegador).
+     */
+    public Long getDuracionMinutos() {
+        if (fechaSalida == null || horaSalida == null || fechaLlegada == null || horaLlegada == null) {
+            return null;
+        }
+        long mins = java.time.Duration.between(
+                LocalDateTime.of(fechaSalida, horaSalida),
+                LocalDateTime.of(fechaLlegada, horaLlegada)).toMinutes();
+        return mins > 0 ? mins : null;
+    }
 }

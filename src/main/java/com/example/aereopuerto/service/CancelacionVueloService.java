@@ -8,6 +8,7 @@ import com.example.aereopuerto.model.Reserva;
 import com.example.aereopuerto.model.Vuelo;
 import com.example.aereopuerto.model.enums.EstadoReserva;
 import com.example.aereopuerto.repository.AsientoRepository;
+import com.example.aereopuerto.repository.CarritoItemRepository;
 import com.example.aereopuerto.repository.ReservaRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
@@ -35,6 +36,7 @@ public class CancelacionVueloService {
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final MillasService millasService;
+    private final CarritoItemRepository carritoItemRepository;
 
     /** Cuántas reservas y pasajeros se verían afectados si se cancela el vuelo (no modifica nada). */
     public ImpactoCancelacionDTO calcularImpacto(Integer vueloId) {
@@ -78,6 +80,9 @@ public class CancelacionVueloService {
 
         if (!reservas.isEmpty()) {
             reservaRepository.saveAll(reservas);
+        }
+        if (carritoItemRepository != null && vuelo.getId() != null) {
+            carritoItemRepository.deleteByVueloId(vuelo.getId());
         }
         if (!avisos.isEmpty()) {
             // Los mails salen recién cuando se confirma la transacción

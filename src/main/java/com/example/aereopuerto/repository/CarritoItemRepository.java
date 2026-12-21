@@ -6,4 +6,5 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface CarritoItemRepository extends JpaRepository<CarritoItem, Integer> {
+    void deleteByVueloId(Integer vueloId);
 }

@@ -43,4 +43,10 @@ public interface VueloRepository extends JpaRepository<Vuelo, Integer>, JpaSpeci
 
     @Query(value = "SELECT * FROM vuelo WHERE vuelo_id = :id FOR UPDATE", nativeQuery = true)
     Optional<Vuelo> findByIdForUpdate(@Param("id") Integer id);
+
+    List<Vuelo> findByAeropuertoOrigenIdAndAeropuertoDestinoIdAndIdNotAndEstadoInOrderByFechaSalidaAscHoraSalidaAsc(
+            Integer origenId,
+            Integer destinoId,
+            Integer excludeVueloId,
+            List<estadoVuelo> estados);
 }

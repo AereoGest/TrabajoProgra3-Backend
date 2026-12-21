@@ -60,4 +60,133 @@ public final class PoliticaDescuentoPersonal {
     public static BigDecimal porcentajeVisible(BigDecimal tasa) {
         return tasaEfectiva(tasa).multiply(CIEN).setScale(2, RoundingMode.HALF_UP);
     }
+
+    public enum TipoDescuentoAplicado {
+        NINGUNO,
+        PROMOCIONAL,
+        PERSONAL
+    }
+
+    public record ResultadoDescuentoUnitario(
+            BigDecimal precioOriginal,
+            BigDecimal precioFinal,
+            Double porcentajeAplicado,
+            TipoDescuentoAplicado tipo,
+            String descripcion
+    ) {}
+
+    public record ResultadoDescuentoReserva(
+            BigDecimal totalFinal,
+            TipoDescuentoAplicado tipo,
+            BigDecimal porcentajeDescuentoPersonal,
+            BigDecimal montoDescuentoPersonal,
+            BigDecimal porcentajeDescuentoPromocional,
+            BigDecimal montoDescuentoPromocional,
+            String descripcionDescuentoPromocional
+    ) {}
+
+    /**
+     * Selecciona un único descuento (sin acumular) eligiendo el mayor ahorro disponible
+     * para el precio unitario de un vuelo (promocional vs beneficio de personal).
+     */
+    public static ResultadoDescuentoUnitario resolverMejorDescuentoUnitario(
+            Double precioOriginal,
+            DescuentoVuelo promoVigente,
+            User usuario,
+            BigDecimal tasaPersonalConfigurada) {
+        if (precioOriginal == null || precioOriginal <= 0) {
+            return new ResultadoDescuentoUnitario(
+                    BigDecimal.ZERO, BigDecimal.ZERO, null, TipoDescuentoAplicado.NINGUNO, null);
+        }
+        BigDecimal base = BigDecimal.valueOf(precioOriginal).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal precioPromo = base;
+        double pctPromo = 0.0;
+        if (promoVigente != null && promoVigente.getPorcentaje() != null && promoVigente.getPorcentaje() > 0) {
+            precioPromo = promoVigente.calcularPrecioConDescuento(precioOriginal);
+            pctPromo = promoVigente.getPorcentaje();
+        }
+
+        boolean esPersonal = aplicaDescuento(usuario);
+        BigDecimal tasaPersonal = esPersonal ? tasaEfectiva(tasaPersonalConfigurada) : BigDecimal.ZERO;
+        BigDecimal precioPersonal = base;
+        double pctPersonal = 0.0;
+        if (esPersonal && tasaPersonal.signum() > 0) {
+            BigDecimal factor = BigDecimal.ONE.subtract(tasaPersonal);
+            precioPersonal = base.multiply(factor).setScale(2, RoundingMode.HALF_UP).max(BigDecimal.ZERO);
+            pctPersonal = porcentajeVisible(tasaPersonal).doubleValue();
+        }
+
+        if (pctPromo <= 0 && pctPersonal <= 0) {
+            return new ResultadoDescuentoUnitario(base, base, null, TipoDescuentoAplicado.NINGUNO, null);
+        }
+        if (pctPromo > 0 && (pctPersonal <= 0 || precioPromo.compareTo(precioPersonal) <= 0)) {
+            return new ResultadoDescuentoUnitario(
+                    base,
+                    precioPromo,
+                    pctPromo,
+                    TipoDescuentoAplicado.PROMOCIONAL,
+                    promoVigente.getDescripcion());
+        }
+        return new ResultadoDescuentoUnitario(
+                base,
+                precioPersonal,
+                pctPersonal,
+                TipoDescuentoAplicado.PERSONAL,
+                "Beneficio de personal");
+    }
+
+    /**
+     * Calcula el total final de una reserva eligiendo el mayor descuento válido sin acumular
+     * (descuento promocional del vuelo vs descuento de personal).
+     */
+    public static ResultadoDescuentoReserva resolverMejorDescuentoReserva(
+            BigDecimal totalSinDescuento,
+            BigDecimal totalConPromocion,
+            DescuentoVuelo promoVigente,
+            User usuario,
+            BigDecimal tasaPersonalConfigurada) {
+        BigDecimal sinDesc = totalSinDescuento != null ? totalSinDescuento.max(BigDecimal.ZERO) : BigDecimal.ZERO;
+        boolean tienePromo = promoVigente != null
+                && promoVigente.getPorcentaje() != null
+                && promoVigente.getPorcentaje() > 0
+                && totalConPromocion != null
+                && totalConPromocion.compareTo(sinDesc) < 0;
+        BigDecimal candPromo = tienePromo ? totalConPromocion.max(BigDecimal.ZERO) : sinDesc;
+
+        boolean esPersonal = aplicaDescuento(usuario);
+        BigDecimal tasa = esPersonal ? tasaEfectiva(tasaPersonalConfigurada) : BigDecimal.ZERO;
+        BigDecimal montoPersonal = (esPersonal && tasa.signum() > 0)
+                ? calcularDescuento(sinDesc, tasa)
+                : BigDecimal.ZERO;
+        BigDecimal candPersonal = sinDesc.subtract(montoPersonal).max(BigDecimal.ZERO);
+        boolean tienePersonal = esPersonal && montoPersonal.signum() > 0;
+
+        if (!tienePromo && !tienePersonal) {
+            return new ResultadoDescuentoReserva(
+                    sinDesc, TipoDescuentoAplicado.NINGUNO, null, null, null, null, null);
+        }
+
+        // Gana la opción con menor total final (mayor ahorro para el usuario)
+        if (tienePromo && (!tienePersonal || candPromo.compareTo(candPersonal) <= 0)) {
+            BigDecimal ahorroPromo = sinDesc.subtract(candPromo).max(BigDecimal.ZERO);
+            BigDecimal pctPromo = BigDecimal.valueOf(promoVigente.getPorcentaje()).setScale(2, RoundingMode.HALF_UP);
+            return new ResultadoDescuentoReserva(
+                    candPromo,
+                    TipoDescuentoAplicado.PROMOCIONAL,
+                    null,
+                    null,
+                    pctPromo,
+                    ahorroPromo,
+                    promoVigente.getDescripcion());
+        }
+
+        return new ResultadoDescuentoReserva(
+                candPersonal,
+                TipoDescuentoAplicado.PERSONAL,
+                porcentajeVisible(tasa),
+                montoPersonal,
+                null,
+                null,
+                null);
+    }
 }

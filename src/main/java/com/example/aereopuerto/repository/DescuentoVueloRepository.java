@@ -45,4 +45,13 @@ public interface DescuentoVueloRepository extends JpaRepository<DescuentoVuelo, 
                                      @Param("fechaInicio") LocalDate fechaInicio,
                                      @Param("fechaFin") LocalDate fechaFin,
                                      @Param("excludeId") Integer excludeId);
+
+    @Query("""
+            SELECT d FROM DescuentoVuelo d
+            WHERE d.activo = true
+              AND (d.notificadoInicio IS NULL OR d.notificadoInicio = false)
+              AND d.fechaInicio <= :hoy
+              AND d.fechaFin >= :hoy
+            """)
+    List<DescuentoVuelo> findVigentesSinNotificarInicio(@Param("hoy") LocalDate hoy);
 }

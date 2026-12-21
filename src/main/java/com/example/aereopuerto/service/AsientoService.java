@@ -523,11 +523,21 @@ public class AsientoService {
                 .toList();
     }
 
-    /** Cantidad de asientos libres del vuelo, de cualquier clase (el pasajero puede elegir cualquiera). */
+    /**
+     * Cantidad real de asientos libres del vuelo, considerando tanto los asientos físicamente libres
+     * como el cupo restante frente a pasajes activos comprados sin asiento pre-asignado.
+     */
     public int contarAsientosLibres(Integer vueloId) {
-        return (int) obtenerAsientosPorVuelo(vueloId).stream()
+        Vuelo vuelo = vueloRepository.findById(vueloId).orElse(null);
+        if (vuelo == null) {
+            return 0;
+        }
+        int fisicamenteLibres = (int) obtenerAsientosPorVuelo(vueloId).stream()
                 .filter(a -> !Boolean.TRUE.equals(a.getOcupado()))
                 .count();
+        long pasajesActivos = pasajeRepository.countActivosByVueloId(vueloId, EstadoReserva.CANCELADA);
+        int cupoPorCapacidad = Math.max(0, vuelo.capacidadTotalEfectiva() - (int) pasajesActivos);
+        return Math.min(cupoPorCapacidad, fisicamenteLibres);
     }
 
     public Map<Integer, Boolean> verificarDisponibilidad(List<Integer> ids) {

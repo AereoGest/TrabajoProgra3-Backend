@@ -1,13 +1,14 @@
 package com.example.aereopuerto.Specifications;
 
 import com.example.aereopuerto.model.Vuelo;
+import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.model.enums.estadoVuelo;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneId;
+import java.util.List;
 
 public class VueloSpecification {
 
@@ -55,6 +56,10 @@ public class VueloSpecification {
         return (root, query, cb) -> cb.notEqual(root.get("estado"), estadoVuelo.CANCELADO);
     }
 
+    public static Specification<Vuelo> comprables() {
+        return (root, query, cb) -> root.get("estado").in(List.of(estadoVuelo.PROGRAMADO, estadoVuelo.REPROGRAMADO));
+    }
+
     public static Specification<Vuelo> porDestinoGeneral(String destino) {
         return (root, query, criteriaBuilder) -> {
             if (destino == null || destino.trim().isEmpty())
@@ -91,9 +96,8 @@ public class VueloSpecification {
 
     public static Specification<Vuelo> noSalio() {
         return (root, query, cb) -> {
-            ZoneId zona = ZoneId.of("America/Argentina/Buenos_Aires");
-            LocalDate hoy = LocalDate.now(zona);
-            LocalTime ahora = LocalTime.now(zona);
+            LocalDate hoy = ZonaHoraria.hoy();
+            LocalTime ahora = ZonaHoraria.horaActual();
             return cb.or(
                     cb.greaterThan(root.get("fechaSalida"), hoy),
                     cb.and(

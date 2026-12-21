@@ -46,6 +46,11 @@ public class DescuentoVuelo implements Serializable {
     @Builder.Default
     private Boolean activo = true;
 
+    /** Marca si ya se disparó la notificación al entrar en vigencia un descuento programado a futuro. */
+    @Column(name = "notificado_inicio")
+    @Builder.Default
+    private Boolean notificadoInicio = false;
+
     public boolean esVigente(LocalDate fecha) {
         if (!Boolean.TRUE.equals(activo) || fecha == null) {
             return false;

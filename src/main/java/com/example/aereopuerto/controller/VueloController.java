@@ -96,15 +96,18 @@ public class VueloController {
                 return ResponseEntity.ok(vueloService.obtenerTodosLosVuelos());
         }
 
-        @Operation(summary = "Obtener solo los vuelos disponibles", description = "Devuelve una lista de todos los vuelos disponibles.")
+        @Operation(summary = "Obtener solo los vuelos disponibles", description = "Devuelve los vuelos comprables (activos para venta, salida futura y con asientos disponibles).")
         @ApiResponse(responseCode = "200", description = "Lista devuelta exitosamente")
         @GetMapping("/disponibles")
         public ResponseEntity<List<Vuelo>> obtenerVuelosDisponibles() {
-            LocalDateTime ahora = LocalDateTime.now(ZoneId.of("America/Argentina/Buenos_Aires"));
-            List<Vuelo> vuelos = vueloService.obtenerVuelosCliente().stream()
-                    .filter(v -> LocalDateTime.of(v.getFechaSalida(), v.getHoraSalida()).isAfter(ahora))
-                    .toList();
-            return ResponseEntity.ok(vuelos);
+                return ResponseEntity.ok(vueloService.obtenerVuelosComprables());
+        }
+
+        @Operation(summary = "Obtener vuelos alternativos disponibles", description = "Devuelve vuelos comprables con el mismo origen y destino cuando un vuelo deja de estar disponible.")
+        @ApiResponse(responseCode = "200", description = "Alternativas obtenidas exitosamente")
+        @GetMapping("/{id:\\d+}/alternativos")
+        public ResponseEntity<List<Vuelo>> obtenerAlternativos(@PathVariable Integer id) {
+                return ResponseEntity.ok(vueloService.buscarAlternativosDisponibles(id, 3));
         }
 
         @PreAuthorize("hasRole('ADMIN')")

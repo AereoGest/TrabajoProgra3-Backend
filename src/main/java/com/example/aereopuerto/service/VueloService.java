@@ -4,11 +4,13 @@ import com.example.aereopuerto.Exceptions.AeropuertoInvalidoException;
 import com.example.aereopuerto.Exceptions.AvionInvalidoException;
 import com.example.aereopuerto.Exceptions.VueloInvalidoException;
 import com.example.aereopuerto.Specifications.VueloSpecification;
+import com.example.aereopuerto.dto.EstimacionDuracionVueloDTO;
 import com.example.aereopuerto.dto.ValidacionVueloDTO;
 import com.example.aereopuerto.dto.VueloDTO;
 import com.example.aereopuerto.model.Aeropuerto;
 import com.example.aereopuerto.model.Avion;
 import com.example.aereopuerto.model.Vuelo;
+import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.model.enums.estadoAvion;
 import com.example.aereopuerto.model.enums.estadoVuelo;
 import com.example.aereopuerto.repository.AeropuertoRepository;
@@ -49,6 +51,102 @@ public class VueloService {
     private final ReprogramacionVueloService reprogramacionVueloService;
     private final NotificacionPrecioVueloService notificacionPrecioVueloService;
     private final AsientoService asientoService;
+    private final DescuentoVueloService descuentoVueloService;
+    private final EstimacionDuracionVueloService estimacionDuracionVueloService;
+
+    private static final double MAX_PRECIO_VUELO = 100_000_000.0;
+    private static final long MIN_DURACION_MINUTOS = 20L;
+    private static final long MAX_DURACION_DIRECTO_MINUTOS = 18L * 60L;
+    private static final long MAX_DURACION_ESCALA_MINUTOS = 36L * 60L;
+
+    public static boolean esEstadoComprable(estadoVuelo estado) {
+        return estado == estadoVuelo.PROGRAMADO || estado == estadoVuelo.REPROGRAMADO;
+    }
+
+    public static boolean yaSalio(Vuelo vuelo) {
+        if (vuelo == null || vuelo.getFechaSalida() == null) {
+            return false;
+        }
+        if (vuelo.getHoraSalida() == null) {
+            return vuelo.getFechaSalida().isBefore(ZonaHoraria.hoy());
+        }
+        return !LocalDateTime.of(vuelo.getFechaSalida(), vuelo.getHoraSalida()).isAfter(ZonaHoraria.ahora());
+    }
+
+    public boolean esComprable(Vuelo vuelo) {
+        if (vuelo == null || vuelo.getId() == null) {
+            return false;
+        }
+        if (!esEstadoComprable(vuelo.getEstado())) {
+            return false;
+        }
+        if (yaSalio(vuelo)) {
+            return false;
+        }
+        return asientoService.contarAsientosLibres(vuelo.getId()) > 0;
+    }
+
+    public String motivoNoDisponible(Vuelo vuelo) {
+        if (vuelo == null) return "NO_DISPONIBLE";
+        if (vuelo.getEstado() == estadoVuelo.CANCELADO) return "CANCELADO";
+        if (yaSalio(vuelo)) return "EXPIRADO";
+        if (!esEstadoComprable(vuelo.getEstado())) return "NO_DISPONIBLE";
+        if (vuelo.getId() != null && asientoService.contarAsientosLibres(vuelo.getId()) <= 0) return "SIN_ASIENTOS";
+        return null;
+    }
+
+    public void validarVueloNoVencidoNiCancelado(Vuelo vuelo) {
+        if (vuelo == null) {
+            throw new VueloInvalidoException("El vuelo indicado no existe.");
+        }
+        if (vuelo.getEstado() == estadoVuelo.CANCELADO) {
+            throw new VueloInvalidoException("El vuelo #" + vuelo.getId() + " fue cancelado y no se encuentra disponible.");
+        }
+        if (yaSalio(vuelo)) {
+            throw new VueloInvalidoException("El vuelo #" + vuelo.getId() + " ya partió o su fecha de salida venció.");
+        }
+        if (!esEstadoComprable(vuelo.getEstado())) {
+            throw new VueloInvalidoException("El vuelo #" + vuelo.getId() + " ya no admite reservas (estado: " + vuelo.getEstado() + ").");
+        }
+    }
+
+    public void validarVueloComprable(Vuelo vuelo) {
+        validarVueloNoVencidoNiCancelado(vuelo);
+        if (vuelo.getId() != null && asientoService.contarAsientosLibres(vuelo.getId()) <= 0) {
+            throw new VueloInvalidoException("El vuelo #" + vuelo.getId() + " no tiene asientos disponibles.");
+        }
+    }
+
+    private Double obtenerPrecioEfectivo(Vuelo vuelo) {
+        if (vuelo == null) {
+            return null;
+        }
+        if (descuentoVueloService != null) {
+            java.math.BigDecimal efectivo = descuentoVueloService.calcularPrecioEfectivo(vuelo);
+            if (efectivo != null) {
+                return efectivo.doubleValue();
+            }
+        }
+        return vuelo.getPrecioVuelo();
+    }
+
+    public List<Vuelo> buscarAlternativosDisponibles(Integer vueloId, int limite) {
+        if (vueloId == null) return List.of();
+        Vuelo original = vueloRepository.findById(vueloId).orElse(null);
+        if (original == null || original.getAeropuertoOrigen() == null || original.getAeropuertoDestino() == null) {
+            return List.of();
+        }
+        return vueloRepository
+                .findByAeropuertoOrigenIdAndAeropuertoDestinoIdAndIdNotAndEstadoInOrderByFechaSalidaAscHoraSalidaAsc(
+                        original.getAeropuertoOrigen().getId(),
+                        original.getAeropuertoDestino().getId(),
+                        vueloId,
+                        List.of(estadoVuelo.PROGRAMADO, estadoVuelo.REPROGRAMADO))
+                .stream()
+                .filter(this::esComprable)
+                .limit(Math.max(1, limite))
+                .toList();
+    }
 
     @Cacheable(value = "vuelos", key = "#id")
     public Vuelo obtenerVueloPorId(Integer id) {
@@ -83,7 +181,7 @@ public class VueloService {
         LocalTime horaSalidaAnterior = vuelo.getHoraSalida();
         LocalDate fechaLlegadaAnterior = vuelo.getFechaLlegada();
         LocalTime horaLlegadaAnterior = vuelo.getHoraLlegada();
-        Double precioAnterior = vuelo.getPrecioVuelo();
+        Double precioEfectivoAnterior = obtenerPrecioEfectivo(vuelo);
 
         prepararModificacion(vuelo, vueloDTO);
         Vuelo guardado = vueloRepository.save(vuelo);
@@ -103,10 +201,11 @@ public class VueloService {
                 reprogramacionVueloService.notificarReprogramacion(
                         guardado, fechaSalidaAnterior, horaSalidaAnterior, fechaLlegadaAnterior, horaLlegadaAnterior);
             }
-            boolean cambioPrecio = precioAnterior != null && guardado.getPrecioVuelo() != null
-                    && Math.abs(precioAnterior - guardado.getPrecioVuelo()) > 0.009;
+            Double precioEfectivoNuevo = obtenerPrecioEfectivo(guardado);
+            boolean cambioPrecio = precioEfectivoAnterior != null && precioEfectivoNuevo != null
+                    && Math.abs(precioEfectivoAnterior - precioEfectivoNuevo) > 0.009;
             if (cambioPrecio) {
-                notificacionPrecioVueloService.notificarCambioPrecio(guardado, precioAnterior, guardado.getPrecioVuelo());
+                notificacionPrecioVueloService.notificarCambioPrecio(guardado, precioEfectivoAnterior, precioEfectivoNuevo);
             }
         }
         return guardado;
@@ -143,7 +242,7 @@ public class VueloService {
         }
 
         LocalDateTime salida = LocalDateTime.of(vueloDTO.getFechaSalida(), vueloDTO.getHoraSalida());
-        if (!salida.isAfter(LocalDateTime.now())) {
+        if (!salida.isAfter(ZonaHoraria.ahora())) {
             throw new VueloInvalidoException("La fecha y hora de salida debe ser posterior al momento actual.");
         }
 
@@ -194,10 +293,10 @@ public class VueloService {
 
     /** Un vuelo cuya fecha y hora de llegada ya pasó se considera finalizado. */
     public static boolean estaFinalizado(Vuelo vuelo) {
-        if (vuelo.getFechaLlegada() == null || vuelo.getHoraLlegada() == null) {
+        if (vuelo == null || vuelo.getFechaLlegada() == null || vuelo.getHoraLlegada() == null) {
             return false;
         }
-        return LocalDateTime.of(vuelo.getFechaLlegada(), vuelo.getHoraLlegada()).isBefore(LocalDateTime.now());
+        return LocalDateTime.of(vuelo.getFechaLlegada(), vuelo.getHoraLlegada()).isBefore(ZonaHoraria.ahora());
     }
 
     private void validarNoFinalizado(Vuelo vuelo, String accion) {
@@ -217,14 +316,35 @@ public class VueloService {
         if (dto.getAvionId() == null) {
             throw new VueloInvalidoException("El avión es obligatorio.");
         }
-        if (dto.getFechaSalida() == null || dto.getFechaLlegada() == null) {
-            throw new VueloInvalidoException("La fecha de salida y llegada son obligatorias.");
+        if (dto.getFechaSalida() == null) {
+            throw new VueloInvalidoException("La fecha de salida es obligatoria.");
         }
-        if (dto.getHoraSalida() == null || dto.getHoraLlegada() == null) {
-            throw new VueloInvalidoException("La hora de salida y llegada son obligatorias.");
+        if (dto.getHoraSalida() == null) {
+            throw new VueloInvalidoException("La hora de salida es obligatoria.");
         }
         if (dto.getEscala() == null) {
             throw new VueloInvalidoException("Indicá si el vuelo es directo o con escala.");
+        }
+        // Si falta la fecha u hora de llegada, intenta calcularla automáticamente desde las coordenadas de origen y destino
+        if ((dto.getFechaLlegada() == null || dto.getHoraLlegada() == null) && estimacionDuracionVueloService != null) {
+            EstimacionDuracionVueloDTO estimacion = estimacionDuracionVueloService.estimar(
+                    dto.getAeropuertoOrigenId(),
+                    dto.getAeropuertoDestinoId(),
+                    Boolean.TRUE.equals(dto.getEscala()),
+                    dto.getFechaSalida(),
+                    dto.getHoraSalida());
+            if (estimacion != null && estimacion.isEstimable()
+                    && estimacion.getFechaLlegadaEstimada() != null
+                    && estimacion.getHoraLlegadaEstimada() != null) {
+                dto.setFechaLlegada(estimacion.getFechaLlegadaEstimada());
+                dto.setHoraLlegada(estimacion.getHoraLlegadaEstimada());
+            }
+        }
+        if (dto.getFechaLlegada() == null) {
+            throw new VueloInvalidoException("La fecha de llegada es obligatoria (no se pudo calcular automáticamente).");
+        }
+        if (dto.getHoraLlegada() == null) {
+            throw new VueloInvalidoException("La hora de llegada es obligatoria (no se pudo calcular automáticamente).");
         }
         if (dto.getAsientosPrimera() == null
                 || dto.getAsientosEjecutiva() == null
@@ -262,9 +382,14 @@ public class VueloService {
 
     private void validarDatosVuelo(Vuelo vuelo) {
 
-        if (vuelo.getPrecioVuelo() == null || vuelo.getPrecioVuelo() <= 0) {
+        if (vuelo.getPrecioVuelo() == null || vuelo.getPrecioVuelo().isNaN()
+                || vuelo.getPrecioVuelo().isInfinite() || vuelo.getPrecioVuelo() <= 0) {
             throw new VueloInvalidoException(
-                    "El precio del vuelo debe ser mayor a 0.");
+                    "El precio del vuelo debe ser un número válido mayor a 0.");
+        }
+        if (vuelo.getPrecioVuelo() > MAX_PRECIO_VUELO) {
+            throw new VueloInvalidoException(
+                    "El precio del vuelo excede el máximo permitido.");
         }
 
         AsientoService.validarCantidadesBasicas(vuelo);
@@ -309,14 +434,19 @@ public class VueloService {
 
         LocalDateTime salida = LocalDateTime.of(vuelo.getFechaSalida(), vuelo.getHoraSalida());
         LocalDateTime llegada = LocalDateTime.of(vuelo.getFechaLlegada(), vuelo.getHoraLlegada());
-        long horasDuracion = Duration.between(salida, llegada).toHours();
+        long minutosDuracion = Duration.between(salida, llegada).toMinutes();
 
-        if (Boolean.FALSE.equals(vuelo.getEscala()) && horasDuracion > 18) {
+        if (minutosDuracion < MIN_DURACION_MINUTOS) {
+            throw new VueloInvalidoException(
+                    "La duración del vuelo debe ser de al menos " + MIN_DURACION_MINUTOS + " minutos.");
+        }
+
+        if (Boolean.FALSE.equals(vuelo.getEscala()) && minutosDuracion > MAX_DURACION_DIRECTO_MINUTOS) {
             throw new VueloInvalidoException(
                     "Un vuelo directo no puede durar más de 18 horas.");
         }
 
-        if (Boolean.TRUE.equals(vuelo.getEscala()) && horasDuracion > 36) {
+        if (Boolean.TRUE.equals(vuelo.getEscala()) && minutosDuracion > MAX_DURACION_ESCALA_MINUTOS) {
             throw new VueloInvalidoException(
                     "La duración total de un vuelo con escala no puede exceder las 36 horas.");
         }
@@ -403,6 +533,13 @@ public class VueloService {
         return vueloRepository.findByEstadoNot(estadoVuelo.CANCELADO);
     }
 
+    /** Devuelve únicamente vuelos comprables (PROGRAMADO/REPROGRAMADO, salida futura y con cupo real). */
+    public List<Vuelo> obtenerVuelosComprables() {
+        return obtenerVuelosCliente().stream()
+                .filter(this::esComprable)
+                .toList();
+    }
+
     @Caching(evict = {
             @CacheEvict(value = "vuelos", key = "'todos'"),
             @CacheEvict(value = "vuelos", key = "'disponibles'")
@@ -450,9 +587,19 @@ public class VueloService {
             Double precioMaximo,
             Boolean escala) {
 
-        List<Vuelo> vuelos = buscarVuelos(origen, destino, fechaSalida, fechaLlegada, precioMaximo, escala, null, true);
+        if (precioMaximo != null && (precioMaximo.isNaN() || precioMaximo.isInfinite() || precioMaximo <= 0)) {
+            throw new VueloInvalidoException("El precio máximo de búsqueda debe ser un número mayor a 0.");
+        }
+
+        // No aplicamos precioMaximo sobre el precio bruto cuando hay descuentos vigentes: filtramos abajo sobre precio efectivo
+        List<Vuelo> vuelos = buscarVuelos(origen, destino, fechaSalida, fechaLlegada, null, escala, null, true);
         return vuelos.stream()
-                .filter(v -> asientoService.contarAsientosLibres(v.getId()) > 0)
+                .filter(this::esComprable)
+                .filter(v -> {
+                    if (precioMaximo == null) return true;
+                    Double efectivo = obtenerPrecioEfectivo(v);
+                    return efectivo != null && efectivo <= precioMaximo + 0.009;
+                })
                 .toList();
     }
 
@@ -470,7 +617,7 @@ public class VueloService {
         validarCiudad(destino, "destino");
 
         Specification<Vuelo> spec = Specification
-                .where(VueloSpecification.noCancelados())
+                .where(Boolean.TRUE.equals(soloSinSalir) ? VueloSpecification.comprables() : VueloSpecification.noCancelados())
                 .and(VueloSpecification.porOrigenGeneral(origen))
                 .and(VueloSpecification.porDestinoGeneral(destino))
                 .and(VueloSpecification.porFechaSalidaDesde(fechaSalida))
@@ -493,9 +640,13 @@ public class VueloService {
             throw new VueloInvalidoException("El " + campo + " no puede estar vacío.");
         }
 
-        if (!ciudad.matches("^[\\p{L}\\s]+$")) {
+        if (ciudad.trim().length() > 100) {
+            throw new VueloInvalidoException("El " + campo + " no puede superar los 100 caracteres.");
+        }
+
+        if (!ciudad.matches("^[\\p{L}\\s'.\\-]+$")) {
             throw new VueloInvalidoException(
-                    "El " + campo + " solo puede contener letras y espacios.");
+                    "El " + campo + " contiene caracteres inválidos.");
         }
     }
 }

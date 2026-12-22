@@ -9,6 +9,7 @@ import com.example.aereopuerto.model.Pasaje;
 import com.example.aereopuerto.model.Persona;
 import com.example.aereopuerto.model.Reserva;
 import com.example.aereopuerto.model.Vuelo;
+import com.example.aereopuerto.model.ZonaHoraria;
 import com.example.aereopuerto.model.enums.ClasesVuelo;
 import com.example.aereopuerto.model.enums.EstadoReserva;
 import com.example.aereopuerto.repository.AsientoRepository;
@@ -121,6 +122,8 @@ public class CheckinService {
         Set<Integer> asignadosAhora = new HashSet<>();
 
         if (reserva.getFechaCheckIn() == null) {
+            VentanaCheckin.validar(primeraSalida(reserva), ZonaHoraria.ahora());
+
             // Asientos ocupados por vuelo, cacheados para no repetir asiento
             // entre pasajes de la misma reserva que van en el mismo vuelo
             Map<Integer, Set<Integer>> ocupadosPorVuelo = new HashMap<>();
@@ -130,11 +133,6 @@ public class CheckinService {
                 // se ejecutan de a uno y no pueden agarrar el mismo asiento
                 Vuelo vuelo = vueloRepository.findByIdForUpdate(pasaje.getVuelo().getId())
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "El vuelo no existe"));
-
-                LocalDateTime salida = LocalDateTime.of(vuelo.getFechaSalida(), vuelo.getHoraSalida());
-                if (!salida.isAfter(LocalDateTime.now())) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT, "El vuelo ya salió, no se puede hacer check-in");
-                }
 
                 if (pasaje.getAsiento() != null) {
                     continue; // ya eligió asiento: no se toca
@@ -160,7 +158,7 @@ public class CheckinService {
                 asignadosAhora.add(pasaje.getId());
             }
 
-            reserva.setFechaCheckIn(LocalDateTime.now());
+            reserva.setFechaCheckIn(ZonaHoraria.ahora());
             // save explícito: si la reserva vino "desconectada" de Hibernate (por ejemplo, desde una caché),
             // sin esto los cambios no se escriben. El cascade ALL guarda también el asiento de cada pasaje.
             reserva = reservaRepository.save(reserva);
@@ -179,6 +177,15 @@ public class CheckinService {
     }
 
     // ===================== Auxiliares =====================
+
+    /** La ventana de check-in se calcula sobre el primer vuelo de la reserva. */
+    private static LocalDateTime primeraSalida(Reserva reserva) {
+        return reserva.getPasajes().stream()
+                .map(Pasaje::getVuelo)
+                .map(v -> LocalDateTime.of(v.getFechaSalida(), v.getHoraSalida()))
+                .min(LocalDateTime::compareTo)
+                .orElseThrow();
+    }
 
     private Reserva buscarPorCodigoYDocumento(String codigoReserva, String documento) {
         String docBuscado = normalizarDocumento(documento);
